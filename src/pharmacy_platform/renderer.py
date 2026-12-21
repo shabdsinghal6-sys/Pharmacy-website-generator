@@ -28,15 +28,16 @@ FIELD_LABELS: dict[str, str] = {
     "pharmacist_reg_number": "Pharmacist Registration No.",
 }
 
-PUBLIC_CSP = (
+PUBLIC_META_CSP = (
     "default-src 'none'; "
     "style-src 'self'; "
     "script-src 'self'; "
     "img-src 'self' data:; "
     "base-uri 'none'; "
-    "form-action 'none'; "
-    "frame-ancestors 'none'"
+    "form-action 'none'"
 )
+
+PUBLIC_CSP = PUBLIC_META_CSP + "; frame-ancestors 'none'"
 
 CLOUDFLARE_HEADERS = f"""/*
   Content-Security-Policy: {PUBLIC_CSP}
@@ -73,6 +74,7 @@ header.hero {
   margin-bottom: 1rem;
 }
 header.hero h1 { margin: 0 0 0.35rem; font-size: 1.65rem; }
+.hero-top { display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; align-items: flex-start; }
 .badge {
   display: inline-block;
   font-size: 0.78rem;
@@ -282,14 +284,14 @@ def render_pharmacy_site(
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="{PUBLIC_CSP}">
+  <meta http-equiv="Content-Security-Policy" content="{PUBLIC_META_CSP}">
   <title>{name} — Public Information &amp; Medicine Stock</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <main class="container">
     <header class="hero">
-      <div style="display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap;align-items:flex-start;">
+      <div class="hero-top">
         <div>
           <h1>{name}</h1>
           <span class="badge">Last Inventory Update: {updated_label}</span>
