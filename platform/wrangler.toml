@@ -1,0 +1,11 @@
+name = "pharmacy-web-platform"
+main = "src/worker.js"
+compatibility_date = "2026-12-01"
+
+# Configure secrets via `wrangler secret put` (NEVER commit keys here):
+#   wrangler secret put SUPABASE_URL
+#   wrangler secret put SUPABASE_ANON_KEY
+
+[vars]
+# Optional fallback host for preview/QA before custom domain DNS propagates
+FALLBACK_HOST = ""
