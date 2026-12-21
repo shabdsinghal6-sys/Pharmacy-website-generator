@@ -1,0 +1,15 @@
+[project]
+name = "pharmacy-web-gen"
+version = "0.1.0"
+description = "Private local pharmacy website generator and multi-tenant cloud inventory platform"
+requires-python = ">=3.12"
+dependencies = []
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0",
+  "ruff>=0.8",
+]
+generator = [
+  "qrcode[pil]>=8.0",
+]
