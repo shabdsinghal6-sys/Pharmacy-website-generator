@@ -213,6 +213,31 @@ class LocalGeneratorStore:
                 (slug_norm, json.dumps({"version_id": version_id, "row_count": ver["row_count"]}), now),
             )
 
+    def list_versions(self, slug: str) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            ph = conn.execute(
+                "SELECT active_version_id FROM pharmacies WHERE slug = ?",
+                (slug.strip().lower(),),
+            ).fetchone()
+            if not ph:
+                return []
+            active_id = ph["active_version_id"]
+            rows = conn.execute(
+                "SELECT id, mode, row_count, published_at FROM inventory_versions "
+                "WHERE pharmacy_slug = ? ORDER BY id DESC LIMIT 25",
+                (slug.strip().lower(),),
+            ).fetchall()
+        return [
+            {
+                "id": r["id"],
+                "mode": r["mode"],
+                "row_count": r["row_count"],
+                "published_at": r["published_at"],
+                "is_active": r["id"] == active_id,
+            }
+            for r in rows
+        ]
+
     def recent_audit(self, limit: int = 50) -> list[dict[str, Any]]:
         with self._connect() as conn:
             rows = conn.execute(
