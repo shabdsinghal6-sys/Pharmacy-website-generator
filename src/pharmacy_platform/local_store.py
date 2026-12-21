@@ -238,6 +238,23 @@ class LocalGeneratorStore:
             for r in rows
         ]
 
+    def set_pharmacy_status(self, slug: str, status: str) -> None:
+        if status not in ("draft", "active", "suspended"):
+            raise ValueError(f"Unsupported pharmacy status: {status!r}")
+        now = _utc_now()
+        slug_norm = slug.strip().lower()
+        with self._connect() as conn:
+            cur = conn.execute(
+                "UPDATE pharmacies SET status = ? WHERE slug = ?",
+                (status, slug_norm),
+            )
+            if cur.rowcount == 0:
+                raise KeyError(f"Pharmacy not found: {slug_norm}")
+            conn.execute(
+                "INSERT INTO audit_logs (pharmacy_slug, action, metadata_json, created_at) VALUES (?, ?, ?, ?)",
+                (slug_norm, f"pharmacy.{status}", "{}", now),
+            )
+
     def recent_audit(self, limit: int = 50) -> list[dict[str, Any]]:
         with self._connect() as conn:
             rows = conn.execute(

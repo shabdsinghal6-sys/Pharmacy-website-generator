@@ -88,6 +88,14 @@ for(const btn of document.querySelectorAll("[data-export]")){
     alert(res.ok?("Exported to: "+data.export_dir):("Export failed: "+(data.error||res.status)));
   });
 }
+for(const btn of document.querySelectorAll("[data-status-slug]")){
+  btn.addEventListener("click",async function(){
+    const slug=btn.getAttribute("data-status-slug");
+    const nextStatus=btn.getAttribute("data-next-status");
+    const res=await fetch("/api/pharmacies/"+encodeURIComponent(slug)+"/status",{method:"POST",headers:{"Content-Type":"application/json","X-CSRF-Token":csrf},body:JSON.stringify({status:nextStatus})});
+    if(res.ok){location.reload();}else{const d=await res.json();alert(d.error||"Status update failed");}
+  });
+}
 })();
 """
 
@@ -180,6 +188,14 @@ for(const btn of document.querySelectorAll("[data-rollback]")){
     if(res.ok){location.reload();}else{const d=await res.json();alert(d.error||"Rollback failed");}
   });
 }
+for(const btn of document.querySelectorAll("[data-status-slug]")){
+  btn.addEventListener("click",async function(){
+    const slug=btn.getAttribute("data-status-slug");
+    const nextStatus=btn.getAttribute("data-next-status");
+    const res=await fetch("/api/pharmacies/"+encodeURIComponent(slug)+"/status",{method:"POST",headers:{"Content-Type":"application/json","X-CSRF-Token":csrf},body:JSON.stringify({status:nextStatus})});
+    if(res.ok){location.reload();}else{const d=await res.json();alert(d.error||"Status update failed");}
+  });
+}
 })();
 """
 
@@ -191,12 +207,15 @@ def _dashboard_html(csrf_token: str, pharmacies: list[dict[str, Any]], audit: li
         name = html.escape(str(p["profile"].get("pharmacy_name", "")), quote=True)
         status = html.escape(p["status"], quote=True)
         updated = html.escape(str(p["active_updated_at"] or "Never"), quote=True)
+        toggle_status = "active" if p["status"] == "suspended" else "suspended"
+        toggle_label = "Reactivate" if p["status"] == "suspended" else "Suspend"
         rows_html.append(
             f"<tr><td><code>{slug}</code></td><td>{name}</td><td><span class=\"badge\">{status}</span></td>"
             f"<td>{updated}</td><td class=\"actions\">"
             f"<a href=\"/preview/{slug}/\" target=\"_blank\" rel=\"noopener\">Preview Site</a>"
             f"<a href=\"/owner/{slug}/\">Owner Dashboard</a>"
             f"<button type=\"button\" class=\"secondary\" data-export=\"{slug}\">Export</button>"
+            f"<button type=\"button\" class=\"secondary\" data-status-slug=\"{slug}\" data-next-status=\"{toggle_status}\">{toggle_label}</button>"
             f"</td></tr>"
         )
     audit_html = [
@@ -489,6 +508,9 @@ def create_generator_server(
                 if not ph:
                     self._send_json(404, {"error": "Pharmacy not found"})
                     return
+                if ph["status"] == "suspended":
+                    self._send(403, b"This pharmacy website is currently suspended.", "text/plain; charset=utf-8")
+                    return
                 site = render_pharmacy_site(
                     slug=ph["slug"],
                     profile=ph["profile"],
@@ -635,6 +657,23 @@ def create_generator_server(
                 self._send_json(200, {"ok": True, "active_version_id": vid})
                 return
 
+            if len(parts) == 4 and parts[0] == "api" and parts[1] == "pharmacies" and parts[3] == "status":
+                slug = parts[2]
+                payload = self._read_json()
+                if payload is None:
+                    return
+                new_status = str(payload.get("status", ""))
+                try:
+                    store.set_pharmacy_status(slug, new_status)
+                except ValueError as exc:
+                    self._send_json(400, {"error": str(exc)})
+                    return
+                except KeyError as exc:
+                    self._send_json(404, {"error": str(exc)})
+                    return
+                self._send_json(200, {"ok": True, "slug": slug, "status": new_status})
+                return
+
             if len(parts) == 4 and parts[0] == "api" and parts[1] == "pharmacies" and parts[3] == "export":
                 slug = parts[2]
                 payload = self._read_json()
@@ -643,6 +682,9 @@ def create_generator_server(
                 ph = store.get_pharmacy(slug)
                 if not ph:
                     self._send_json(404, {"error": "Pharmacy not found"})
+                    return
+                if ph["status"] == "suspended":
+                    self._send(403, b"This pharmacy website is currently suspended.", "text/plain; charset=utf-8")
                     return
                 site = render_pharmacy_site(
                     slug=ph["slug"],
