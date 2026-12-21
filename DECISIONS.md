@@ -16,8 +16,11 @@
 - **Baseline**: Local Python generator (`uv` venv) + HTML/CSS/JS public site + Cloudflare Workers Static Assets + Supabase PostgreSQL/Auth + macOS Keychain + local QR generator.
 - **Open risk**: Verify Supabase free-tier inactivity pausing (7-day pause on idle free projects), bandwidth/MAU caps, and commercial resale terms before onboarding paying customers.
 
+## ADR-005: Pharmacy-Owned Custom Domains (Option C)
+- **Decision**: Support pharmacy-owned custom domains (e.g., `sunrisemedical.com`) mapped to the shared multi-tenant Cloudflare + Supabase platform (e.g., via Cloudflare for SaaS custom hostnames).
+- **Operational notes**: Verify current Cloudflare for SaaS free hostname quota and per-hostname pricing before commercial launch. Use a temporary fallback URL for preview/QA until each pharmacy's DNS record propagates; generate printable QR codes only after verifying the final `https://` custom domain.
+
 ## Open Decisions Requiring Founder Input
 
-1. **URL structure**: Own custom domain (`<slug>.yourbrand.in`) vs free provider subdomain during pilot.
-2. **Official UP notification**: Share or verify official government PDF/link before locking public disclosure fields.
-3. **Cloudflare & Supabase accounts**: Ready to create/connect free-tier staging accounts when reaching Phase 7?
+1. **Official UP notification**: Share or verify official government PDF/link before locking public disclosure fields.
+2. **Cloudflare & Supabase accounts**: Ready to create/connect free-tier staging accounts when reaching Phase 7?
