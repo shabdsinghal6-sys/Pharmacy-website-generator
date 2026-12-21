@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.env
+.env.*
+*.pem
+*.key
+*.sqlite
+*.db
+.DS_Store
+uploads/
+private_data/
+dist/
+node_modules/
+.wrangler/
