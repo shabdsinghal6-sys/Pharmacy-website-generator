@@ -34,3 +34,9 @@ Complete record of steps performed, how each component was built, verification r
 - `platform/src/worker.js`: Multi-tenant read-only edge worker using only `SUPABASE_ANON_KEY`, supporting custom hostnames + `/p/<slug>` fallback, strict CSP/HSTS/XSS escaping, and `/healthz`.
 - `platform/wrangler.toml` & `DEPLOYMENT.md`: Secrets managed via `wrangler secret put` (never committed).
 - Verified syntax with `node --check platform/src/worker.js`.
+
+## Remaining Local Features & Operational Docs
+- `src/pharmacy_platform/keychain.py`: macOS Keychain helper (`security` CLI) for local credential storage without plaintext files.
+- `delete_pharmacy()` in `local_store.py` & `POST /api/pharmacies/<slug>/delete` + UI **Delete** button (requires exact typed slug; audit log preserved).
+- Added `RECOVERY.md` and `TEST_PLAN.md` completing the operational documentation baseline.
+

@@ -255,6 +255,21 @@ class LocalGeneratorStore:
                 (slug_norm, f"pharmacy.{status}", "{}", now),
             )
 
+    def delete_pharmacy(self, slug: str, confirm_slug: str) -> None:
+        """Permanently delete a pharmacy record and its inventory; requires exact slug confirmation."""
+        slug_norm = slug.strip().lower()
+        if confirm_slug.strip().lower() != slug_norm:
+            raise ValueError("Confirmation slug does not match; deletion aborted.")
+        now = _utc_now()
+        with self._connect() as conn:
+            cur = conn.execute("DELETE FROM pharmacies WHERE slug = ?", (slug_norm,))
+            if cur.rowcount == 0:
+                raise KeyError(f"Pharmacy not found: {slug_norm}")
+            conn.execute(
+                "INSERT INTO audit_logs (pharmacy_slug, action, metadata_json, created_at) VALUES (?, 'pharmacy.delete', '{}', ?)",
+                (slug_norm, now),
+            )
+
     def recent_audit(self, limit: int = 50) -> list[dict[str, Any]]:
         with self._connect() as conn:
             rows = conn.execute(

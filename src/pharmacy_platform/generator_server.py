@@ -96,6 +96,15 @@ for(const btn of document.querySelectorAll("[data-status-slug]")){
     if(res.ok){location.reload();}else{const d=await res.json();alert(d.error||"Status update failed");}
   });
 }
+for(const btn of document.querySelectorAll("[data-delete-slug]")){
+  btn.addEventListener("click",async function(){
+    const slug=btn.getAttribute("data-delete-slug");
+    const typed=prompt("Permanent delete removes "+slug+" and all its inventory history. Type exact slug to confirm:");
+    if(!typed) return;
+    const res=await fetch("/api/pharmacies/"+encodeURIComponent(slug)+"/delete",{method:"POST",headers:{"Content-Type":"application/json","X-CSRF-Token":csrf},body:JSON.stringify({confirm_slug:typed})});
+    if(res.ok){location.reload();}else{const d=await res.json();alert(d.error||"Delete failed");}
+  });
+}
 })();
 """
 
@@ -196,6 +205,15 @@ for(const btn of document.querySelectorAll("[data-status-slug]")){
     if(res.ok){location.reload();}else{const d=await res.json();alert(d.error||"Status update failed");}
   });
 }
+for(const btn of document.querySelectorAll("[data-delete-slug]")){
+  btn.addEventListener("click",async function(){
+    const slug=btn.getAttribute("data-delete-slug");
+    const typed=prompt("Permanent delete removes "+slug+" and all its inventory history. Type exact slug to confirm:");
+    if(!typed) return;
+    const res=await fetch("/api/pharmacies/"+encodeURIComponent(slug)+"/delete",{method:"POST",headers:{"Content-Type":"application/json","X-CSRF-Token":csrf},body:JSON.stringify({confirm_slug:typed})});
+    if(res.ok){location.reload();}else{const d=await res.json();alert(d.error||"Delete failed");}
+  });
+}
 })();
 """
 
@@ -216,6 +234,7 @@ def _dashboard_html(csrf_token: str, pharmacies: list[dict[str, Any]], audit: li
             f"<a href=\"/owner/{slug}/\">Owner Dashboard</a>"
             f"<button type=\"button\" class=\"secondary\" data-export=\"{slug}\">Export</button>"
             f"<button type=\"button\" class=\"secondary\" data-status-slug=\"{slug}\" data-next-status=\"{toggle_status}\">{toggle_label}</button>"
+            f"<button type=\"button\" class=\"secondary\" data-delete-slug=\"{slug}\">Delete</button>"
             f"</td></tr>"
         )
     audit_html = [
@@ -672,6 +691,22 @@ def create_generator_server(
                     self._send_json(404, {"error": str(exc)})
                     return
                 self._send_json(200, {"ok": True, "slug": slug, "status": new_status})
+                return
+
+            if len(parts) == 4 and parts[0] == "api" and parts[1] == "pharmacies" and parts[3] == "delete":
+                slug = parts[2]
+                payload = self._read_json()
+                if payload is None:
+                    return
+                try:
+                    store.delete_pharmacy(slug, str(payload.get("confirm_slug", "")))
+                except ValueError as exc:
+                    self._send_json(400, {"error": str(exc)})
+                    return
+                except KeyError as exc:
+                    self._send_json(404, {"error": str(exc)})
+                    return
+                self._send_json(200, {"ok": True, "deleted": slug})
                 return
 
             if len(parts) == 4 and parts[0] == "api" and parts[1] == "pharmacies" and parts[3] == "export":
