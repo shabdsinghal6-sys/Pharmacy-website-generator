@@ -1,23 +1,28 @@
 /**
- * Multi-tenant Cloudflare Worker serving public read-only pharmacy websites.
- * Supports Option C (pharmacy-owned custom domains via Cloudflare for SaaS)
- * plus optional fallback path routing (/p/<slug>) for staging/QA.
+ * Multi-tenant Cloudflare Worker serving:
+ *   1. Public read-only pharmacy websites (Option C custom domains + /p/<slug>)
+ *   2. Cloud Owner Dashboard (/dashboard) backed by Supabase Auth + FORCE RLS
  *
- * Uses ONLY the public Supabase anon key calling the read-only RPC
- * `get_public_pharmacy(p_slug)`. Never holds a service_role key.
+ * Uses ONLY SUPABASE_URL and SUPABASE_ANON_KEY. Never holds a service_role key.
  */
 
-const CSP =
+const PUBLIC_CSP =
   "default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const DASH_CSP =
+  "default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
-function secHeaders(contentType = "text/html; charset=utf-8") {
+const FORMULA_PREFIXES = ["=", "+", "-", "@", "\t", "\r"];
+const HTML_TAG_RE = /<\s*\/?\s*(?:script|iframe|object|embed|svg|img|style|link|meta|a)\b/i;
+
+function secHeaders(contentType = "text/html; charset=utf-8", csp = PUBLIC_CSP, extra = {}) {
   return {
     "Content-Type": contentType,
-    "Content-Security-Policy": CSP,
+    "Content-Security-Policy": csp,
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "no-referrer",
     "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+    ...extra,
   };
 }
 
@@ -30,20 +35,37 @@ function esc(value) {
     .replaceAll("'", "&#39;");
 }
 
+function getCookie(request, name) {
+  const raw = request.headers.get("Cookie") || "";
+  for (const part of raw.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx === -1) continue;
+    if (part.slice(0, idx).trim() === name) {
+      return decodeURIComponent(part.slice(idx + 1).trim());
+    }
+  }
+  return null;
+}
+
 function resolveSlug(requestUrl, env) {
   const host = requestUrl.hostname.toLowerCase();
   const pathParts = requestUrl.pathname.split("/").filter(Boolean);
-
-  // Fallback path routing for staging/QA: /p/<slug>
   if (pathParts[0] === "p" && pathParts[1]) {
     return pathParts[1].toLowerCase();
   }
-
-  // Option C: custom hostname lookup (expects slug mapping or host-derived slug)
   if (env.FALLBACK_HOST && host === env.FALLBACK_HOST.toLowerCase()) {
     return null;
   }
   return host;
+}
+
+function sbHeaders(env, bearerToken = null) {
+  const h = {
+    "Content-Type": "application/json",
+    apikey: env.SUPABASE_ANON_KEY,
+    Authorization: `Bearer ${bearerToken || env.SUPABASE_ANON_KEY}`,
+  };
+  return h;
 }
 
 function renderPublicHtml(data) {
@@ -87,13 +109,196 @@ function renderPublicHtml(data) {
 </html>`;
 }
 
+function renderLoginHtml(errorMsg = "") {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pharmacy Owner Sign In</title>
+  <style>
+    body{font-family:system-ui,sans-serif;max-width:420px;margin:4rem auto;padding:0 1rem;background:#f6f8fb;color:#12202e}
+    .card{background:#fff;border:1px solid #dce4ec;border-radius:12px;padding:1.5rem}
+    label{display:block;font-size:.85rem;margin:.75rem 0 .25rem;color:#3d4f63}
+    input,button{width:100%;box-sizing:border-box;padding:.6rem .75rem;border-radius:8px;font:inherit}
+    input{border:1px solid #c6d2df}
+    button{margin-top:1rem;background:#0f6e56;color:#fff;border:none;font-weight:600;cursor:pointer}
+    .err{color:#b42318;font-size:.86rem;margin-top:.75rem}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1 style="margin:0 0 .25rem;font-size:1.35rem">Owner Dashboard</h1>
+    <p style="margin:0;color:#526274;font-size:.88rem">Sign in with your invited pharmacy owner email.</p>
+    <form method="POST" action="/dashboard/login">
+      <label for="email">Email</label>
+      <input id="email" name="email" type="email" required autocomplete="username">
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" required autocomplete="current-password">
+      <button type="submit">Sign In</button>
+    </form>
+    ${errorMsg ? `<p class="err">${esc(errorMsg)}</p>` : ""}
+  </div>
+</body>
+</html>`;
+}
+
+function parseCsvSafe(csvText) {
+  if (csvText.length > 2 * 1024 * 1024) {
+    return { error: "CSV exceeds 2 MB limit." };
+  }
+  const lines = csvText.replace(/^\uFEFF/, "").split(/\r?\n/).filter((l) => l.trim().length > 0);
+  if (lines.length < 2) return { error: "CSV must include a header row and at least one medicine row." };
+  if (lines.length > 5001) return { error: "CSV exceeds 5,000 row limit for direct upload." };
+
+  const headers = lines[0].split(",").map((h) => h.trim());
+  const required = ["medicine_name", "strength", "manufacturer", "quantity"];
+  for (const r of required) {
+    if (!headers.includes(r)) return { error: `Missing required column: ${r}` };
+  }
+  const idx = Object.fromEntries(required.map((r) => [r, headers.indexOf(r)]));
+  const rows = [];
+  const seen = new Set();
+
+  for (let i = 1; i < lines.length; i++) {
+    const cols = lines[i].split(",").map((c) => c.trim());
+    const medicine_name = cols[idx.medicine_name] || "";
+    const strength = cols[idx.strength] || "";
+    const manufacturer = cols[idx.manufacturer] || "";
+    const qtyRaw = cols[idx.quantity] || "";
+
+    for (const [label, val] of [["medicine_name", medicine_name], ["strength", strength], ["manufacturer", manufacturer]]) {
+      if (!val || val.length > 200) return { error: `Row ${i + 1}: invalid ${label}` };
+      if (FORMULA_PREFIXES.includes(val[0]) || HTML_TAG_RE.test(val)) {
+        return { error: `Row ${i + 1}: disallowed formula/HTML in ${label}` };
+      }
+    }
+    if (!/^\d+$/.test(qtyRaw)) return { error: `Row ${i + 1}: quantity must be a non-negative integer` };
+    const quantity = Number(qtyRaw);
+    if (quantity < 0 || quantity > 1000000) return { error: `Row ${i + 1}: quantity out of range` };
+
+    const norm = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    const sku_key = `${norm(medicine_name)}::${norm(strength)}::${norm(manufacturer)}`;
+    if (seen.has(sku_key)) return { error: `Row ${i + 1}: duplicate medicine (${sku_key})` };
+    seen.add(sku_key);
+    rows.push({ sku_key, medicine_name, strength, manufacturer, quantity });
+  }
+  return { rows };
+}
+
+function renderDashboardHtml(pharmacy, items, versions, notice = "", isError = false) {
+  const name = esc((pharmacy.public_profile || {}).pharmacy_name || pharmacy.slug);
+  const invRows = items
+    .map(
+      (i) => `<tr><td>${esc(i.medicine_name)}</td><td>${esc(i.strength)}</td><td>${esc(i.manufacturer)}</td><td>${esc(i.quantity)}</td></tr>`
+    )
+    .join("");
+  const verRows = versions
+    .map(
+      (v) => `<tr><td>v${esc(v.version_number)}</td><td>${esc(v.mode)}</td><td>${esc(v.status)}</td><td>${esc(v.row_count)}</td><td>${esc(v.published_at || "")}</td></tr>`
+    )
+    .join("");
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Owner Dashboard — ${name}</title>
+  <style>
+    body{font-family:system-ui,sans-serif;max-width:960px;margin:0 auto;padding:1.25rem;background:#f6f8fb;color:#12202e}
+    .card{background:#fff;border:1px solid #dce4ec;border-radius:12px;padding:1.25rem;margin-bottom:1rem}
+    table{width:100%;border-collapse:collapse;font-size:.9rem}
+    th,td{text-align:left;padding:.5rem;border-bottom:1px solid #dce4ec}
+    button{background:#0f6e56;color:#fff;border:none;padding:.5rem .85rem;border-radius:8px;font-weight:600;cursor:pointer}
+    button.sec{background:#e9eff5;color:#12202e}
+    .ok{color:#0f6e56;font-weight:600}.err{color:#b42318;font-weight:600}
+    .top{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap}
+  </style>
+</head>
+<body>
+  <div class="card top">
+    <div>
+      <h1 style="margin:0;font-size:1.4rem">${name}</h1>
+      <p style="margin:.25rem 0 0;color:#526274;font-size:.86rem">
+        Public page: <a href="/p/${esc(pharmacy.slug)}">/p/${esc(pharmacy.slug)}</a> ·
+        Last updated: ${esc(pharmacy.active_updated_at || "Never")}
+      </p>
+    </div>
+    <form method="POST" action="/dashboard/logout"><button class="sec" type="submit">Sign Out</button></form>
+  </div>
+
+  ${notice ? `<div class="card"><p class="${isError ? "err" : "ok"}" style="margin:0">${esc(notice)}</p></div>` : ""}
+
+  <div class="card">
+    <h2 style="margin-top:0;font-size:1.1rem">Upload &amp; Publish CSV Inventory</h2>
+    <p style="color:#526274;font-size:.85rem">Columns: <code>medicine_name,strength,manufacturer,quantity</code> (full replacement, atomic swap).</p>
+    <form method="POST" action="/dashboard/upload" enctype="multipart/form-data">
+      <input type="file" name="csv_file" accept=".csv" required>
+      <button type="submit">Validate &amp; Publish</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2 style="margin-top:0;font-size:1.1rem">Active Inventory (${items.length})</h2>
+    <table>
+      <thead><tr><th>Medicine</th><th>Strength</th><th>Manufacturer</th><th>Qty</th></tr></thead>
+      <tbody>${invRows || '<tr><td colspan="4">No inventory published yet.</td></tr>'}</tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2 style="margin-top:0;font-size:1.1rem">Recent Versions</h2>
+    <table>
+      <thead><tr><th>Version</th><th>Mode</th><th>Status</th><th>Rows</th><th>Published</th></tr></thead>
+      <tbody>${verRows || '<tr><td colspan="5">No versions yet.</td></tr>'}</tbody>
+    </table>
+  </div>
+</body>
+</html>`;
+}
+
+async function fetchOwnerContext(env, token) {
+  const base = env.SUPABASE_URL.replace(/\/$/, "");
+  const headers = sbHeaders(env, token);
+
+  const roleResp = await fetch(`${base}/rest/v1/user_roles?select=role,pharmacy_id,status&limit=1`, { headers });
+  if (!roleResp.ok) return null;
+  const roles = await roleResp.json();
+  const role = roles[0];
+  if (!role || role.status !== "active" || !role.pharmacy_id) return null;
+
+  const phResp = await fetch(
+    `${base}/rest/v1/pharmacies?id=eq.${encodeURIComponent(role.pharmacy_id)}&select=id,slug,status,public_profile,active_inventory_version_id,active_updated_at&limit=1`,
+    { headers }
+  );
+  if (!phResp.ok) return null;
+  const pharmacies = await phResp.json();
+  const pharmacy = pharmacies[0];
+  if (!pharmacy) return null;
+
+  let items = [];
+  if (pharmacy.active_inventory_version_id) {
+    const itResp = await fetch(
+      `${base}/rest/v1/inventory_items?version_id=eq.${encodeURIComponent(pharmacy.active_inventory_version_id)}&select=medicine_name,strength,manufacturer,quantity&order=medicine_name.asc`,
+      { headers }
+    );
+    if (itResp.ok) items = await itResp.json();
+  }
+
+  const vResp = await fetch(
+    `${base}/rest/v1/inventory_versions?pharmacy_id=eq.${encodeURIComponent(pharmacy.id)}&select=id,version_number,mode,status,row_count,published_at&order=version_number.desc&limit=10`,
+    { headers }
+  );
+  const versions = vResp.ok ? await vResp.json() : [];
+
+  return { pharmacy, items, versions };
+}
+
 export default {
   async fetch(request, env) {
-    if (request.method !== "GET" && request.method !== "HEAD") {
-      return new Response("Method Not Allowed", { status: 405, headers: secHeaders("text/plain; charset=utf-8") });
-    }
-
     const url = new URL(request.url);
+
     if (url.pathname === "/healthz") {
       return new Response(JSON.stringify({ ok: true }), {
         status: 200,
@@ -108,24 +313,177 @@ export default {
       });
     }
 
-    const slug = resolveSlug(url, env);
-    if (!slug) {
-      return new Response("Pharmacy not specified", {
-        status: 404,
-        headers: secHeaders("text/plain; charset=utf-8"),
+    const base = env.SUPABASE_URL.replace(/\/$/, "");
+
+    // ---- Cloud Owner Dashboard Routes ----
+    if (url.pathname === "/dashboard/logout" && request.method === "POST") {
+      return new Response(null, {
+        status: 302,
+        headers: secHeaders("text/plain; charset=utf-8", DASH_CSP, {
+          Location: "/dashboard",
+          "Set-Cookie": "sb_access_token=; HttpOnly; Secure; SameSite=Strict; Path=/dashboard; Max-Age=0",
+        }),
       });
     }
 
-    const rpcUrl = `${env.SUPABASE_URL.replace(/\/$/, "")}/rest/v1/rpc/get_public_pharmacy`;
+    if (url.pathname === "/dashboard/login" && request.method === "POST") {
+      const form = await request.formData();
+      const email = String(form.get("email") || "").trim();
+      const password = String(form.get("password") || "");
+      const authResp = await fetch(`${base}/auth/v1/token?grant_type=password`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", apikey: env.SUPABASE_ANON_KEY },
+        body: JSON.stringify({ email, password }),
+      });
+      if (!authResp.ok) {
+        return new Response(renderLoginHtml("Invalid email or password."), {
+          status: 401,
+          headers: secHeaders("text/html; charset=utf-8", DASH_CSP),
+        });
+      }
+      const authData = await authResp.json();
+      const token = authData.access_token;
+      const maxAge = Math.min(Number(authData.expires_in || 3600), 3600);
+      return new Response(null, {
+        status: 302,
+        headers: secHeaders("text/plain; charset=utf-8", DASH_CSP, {
+          Location: "/dashboard",
+          "Set-Cookie": `sb_access_token=${encodeURIComponent(token)}; HttpOnly; Secure; SameSite=Strict; Path=/dashboard; Max-Age=${maxAge}`,
+        }),
+      });
+    }
+
+    if (url.pathname === "/dashboard" && request.method === "GET") {
+      const token = getCookie(request, "sb_access_token");
+      if (!token) {
+        return new Response(renderLoginHtml(), {
+          status: 200,
+          headers: secHeaders("text/html; charset=utf-8", DASH_CSP),
+        });
+      }
+      const ctx = await fetchOwnerContext(env, token);
+      if (!ctx) {
+        return new Response(renderLoginHtml("Session expired or no active pharmacy assigned."), {
+          status: 401,
+          headers: secHeaders("text/html; charset=utf-8", DASH_CSP),
+        });
+      }
+      return new Response(renderDashboardHtml(ctx.pharmacy, ctx.items, ctx.versions), {
+        status: 200,
+        headers: secHeaders("text/html; charset=utf-8", DASH_CSP),
+      });
+    }
+
+    if (url.pathname === "/dashboard/upload" && request.method === "POST") {
+      const token = getCookie(request, "sb_access_token");
+      if (!token) {
+        return new Response(renderLoginHtml("Please sign in first."), {
+          status: 401,
+          headers: secHeaders("text/html; charset=utf-8", DASH_CSP),
+        });
+      }
+      const ctx = await fetchOwnerContext(env, token);
+      if (!ctx) {
+        return new Response(renderLoginHtml("Session expired."), {
+          status: 401,
+          headers: secHeaders("text/html; charset=utf-8", DASH_CSP),
+        });
+      }
+      const form = await request.formData();
+      const file = form.get("csv_file");
+      if (!file || typeof file.text !== "function") {
+        return new Response(renderDashboardHtml(ctx.pharmacy, ctx.items, ctx.versions, "No CSV file uploaded.", true), {
+          status: 400,
+          headers: secHeaders("text/html; charset=utf-8", DASH_CSP),
+        });
+      }
+      const parsed = parseCsvSafe(await file.text());
+      if (parsed.error) {
+        return new Response(renderDashboardHtml(ctx.pharmacy, ctx.items, ctx.versions, parsed.error, true), {
+          status: 422,
+          headers: secHeaders("text/html; charset=utf-8", DASH_CSP),
+        });
+      }
+
+      const headers = sbHeaders(env, token);
+      const nextVer = (ctx.versions[0]?.version_number || 0) + 1;
+      const vResp = await fetch(`${base}/rest/v1/inventory_versions`, {
+        method: "POST",
+        headers: { ...headers, Prefer: "return=representation" },
+        body: JSON.stringify({
+          pharmacy_id: ctx.pharmacy.id,
+          version_number: nextVer,
+          mode: "full_replacement",
+          status: "draft",
+          row_count: parsed.rows.length,
+        }),
+      });
+      if (!vResp.ok) {
+        return new Response(renderDashboardHtml(ctx.pharmacy, ctx.items, ctx.versions, "Failed to create draft version.", true), {
+          status: 500,
+          headers: secHeaders("text/html; charset=utf-8", DASH_CSP),
+        });
+      }
+      const [draft] = await vResp.json();
+
+      const iResp = await fetch(`${base}/rest/v1/inventory_items`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(
+          parsed.rows.map((r) => ({ ...r, version_id: draft.id, pharmacy_id: ctx.pharmacy.id }))
+        ),
+      });
+      if (!iResp.ok) {
+        return new Response(renderDashboardHtml(ctx.pharmacy, ctx.items, ctx.versions, "Failed to stage inventory items. Live site unchanged.", true), {
+          status: 500,
+          headers: secHeaders("text/html; charset=utf-8", DASH_CSP),
+        });
+      }
+
+      const pubResp = await fetch(`${base}/rest/v1/rpc/publish_inventory_version`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          p_pharmacy_id: ctx.pharmacy.id,
+          p_target_version_id: draft.id,
+          p_expected_active_version_id: ctx.pharmacy.active_inventory_version_id,
+          p_idempotency_key: crypto.randomUUID(),
+        }),
+      });
+      if (!pubResp.ok) {
+        return new Response(renderDashboardHtml(ctx.pharmacy, ctx.items, ctx.versions, "Publish conflict or error. Live site unchanged.", true), {
+          status: 409,
+          headers: secHeaders("text/html; charset=utf-8", DASH_CSP),
+        });
+      }
+
+      const fresh = await fetchOwnerContext(env, token);
+      return new Response(
+        renderDashboardHtml(
+          fresh.pharmacy,
+          fresh.items,
+          fresh.versions,
+          `Published v${nextVer} with ${parsed.rows.length} medicine(s).`
+        ),
+        { status: 200, headers: secHeaders("text/html; charset=utf-8", DASH_CSP) }
+      );
+    }
+
+    // ---- Public Read-Only Pharmacy Routes ----
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      return new Response("Method Not Allowed", { status: 405, headers: secHeaders("text/plain; charset=utf-8") });
+    }
+
+    const slug = resolveSlug(url, env);
+    if (!slug) {
+      return new Response("Pharmacy not specified", { status: 404, headers: secHeaders("text/plain; charset=utf-8") });
+    }
+
     let rpcResp;
     try {
-      rpcResp = await fetch(rpcUrl, {
+      rpcResp = await fetch(`${base}/rest/v1/rpc/get_public_pharmacy`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          apikey: env.SUPABASE_ANON_KEY,
-          Authorization: `Bearer ${env.SUPABASE_ANON_KEY}`,
-        },
+        headers: sbHeaders(env),
         body: JSON.stringify({ p_slug: slug }),
       });
     } catch (_err) {
@@ -136,10 +494,7 @@ export default {
     }
 
     if (!rpcResp.ok) {
-      return new Response("Upstream error", {
-        status: 503,
-        headers: secHeaders("text/plain; charset=utf-8"),
-      });
+      return new Response("Upstream error", { status: 503, headers: secHeaders("text/plain; charset=utf-8") });
     }
 
     const data = await rpcResp.json();
