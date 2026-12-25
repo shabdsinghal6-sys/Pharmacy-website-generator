@@ -40,3 +40,9 @@ Complete record of steps performed, how each component was built, verification r
 - `delete_pharmacy()` in `local_store.py` & `POST /api/pharmacies/<slug>/delete` + UI **Delete** button (requires exact typed slug; audit log preserved).
 - Added `RECOVERY.md` and `TEST_PLAN.md` completing the operational documentation baseline.
 
+## Phase 7 — Staging Cloudflare Worker Deployed
+- Deployed `pharmacy-web-platform` to `https://pharmacy-web-platform.shabdsinghal8.workers.dev` (Version ID `c02bd690-5792-444e-b6b5-645958746f8f`).
+- Initial immediate `curl` returned TLS handshake failure (normal briefly while Cloudflare provisions the new subdomain cert).
+- Next: confirm `https://.../healthz` returns `{"ok":true}`, run `0001_initial_schema.sql` in Supabase SQL Editor if not already run, and test `/p/<slug>`.
+
+
