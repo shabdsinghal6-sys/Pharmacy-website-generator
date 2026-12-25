@@ -46,5 +46,9 @@ Complete record of steps performed, how each component was built, verification r
 - Verified live HTTPS: `/healthz` returned `HTTP/2 200 {"ok":true}` with all security headers (`HSTS`, `CSP`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`).
 - Verified live Worker → Supabase RPC after `0001_initial_schema.sql` migration: `/p/nonexistent-check` returned `HTTP/2 404 Pharmacy not found or suspended` (clean RPC response, no `503` error).
 
+## Option C Custom Domain Support (`0002_custom_domains.sql`)
+- Added `pharmacy_domains` table with `ENABLE` + `FORCE ROW LEVEL SECURITY` (founder-only management) and upgraded `get_public_pharmacy(p_slug)` to resolve either a slug or a verified custom hostname.
+
+
 
 
