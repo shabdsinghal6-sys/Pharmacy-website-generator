@@ -43,6 +43,8 @@ Complete record of steps performed, how each component was built, verification r
 ## Phase 7 — Staging Cloudflare Worker Deployed
 - Deployed `pharmacy-web-platform` to `https://pharmacy-web-platform.shabdsinghal8.workers.dev` (Version ID `c02bd690-5792-444e-b6b5-645958746f8f`).
 - Initial immediate `curl` returned TLS handshake failure (normal briefly while Cloudflare provisions the new subdomain cert).
-- Next: confirm `https://.../healthz` returns `{"ok":true}`, run `0001_initial_schema.sql` in Supabase SQL Editor if not already run, and test `/p/<slug>`.
+- Verified live HTTPS: `/healthz` returned `HTTP/2 200 {"ok":true}` with all security headers (`HSTS`, `CSP`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`).
+- Verified live Worker → Supabase RPC after `0001_initial_schema.sql` migration: `/p/nonexistent-check` returned `HTTP/2 404 Pharmacy not found or suspended` (clean RPC response, no `503` error).
+
 
 
