@@ -263,19 +263,22 @@ async function fetchOwnerContext(env, token) {
   const headers = sbHeaders(env, token);
 
   const roleResp = await fetch(`${base}/rest/v1/user_roles?select=role,pharmacy_id,status&limit=1`, { headers });
-  if (!roleResp.ok) return null;
+  if (!roleResp.ok) return { error: `user_roles query failed (HTTP ${roleResp.status})` };
   const roles = await roleResp.json();
   const role = roles[0];
-  if (!role || role.status !== "active" || !role.pharmacy_id) return null;
+  if (!role) return { error: "No user_roles row visible for this account" };
+  if (role.status !== "active" || !role.pharmacy_id) {
+    return { error: `Account role=${role.role}, status=${role.status}, pharmacy_id=${role.pharmacy_id}` };
+  }
 
   const phResp = await fetch(
     `${base}/rest/v1/pharmacies?id=eq.${encodeURIComponent(role.pharmacy_id)}&select=id,slug,status,public_profile,active_inventory_version_id,active_updated_at&limit=1`,
     { headers }
   );
-  if (!phResp.ok) return null;
+  if (!phResp.ok) return { error: `pharmacies query failed (HTTP ${phResp.status})` };
   const pharmacies = await phResp.json();
   const pharmacy = pharmacies[0];
-  if (!pharmacy) return null;
+  if (!pharmacy) return { error: "Linked pharmacy not visible under RLS" };
 
   let items = [];
   if (pharmacy.active_inventory_version_id) {
@@ -362,8 +365,8 @@ export default {
         });
       }
       const ctx = await fetchOwnerContext(env, token);
-      if (!ctx) {
-        return new Response(renderLoginHtml("Session expired or no active pharmacy assigned."), {
+      if (!ctx || ctx.error) {
+        return new Response(renderLoginHtml((ctx && ctx.error) || "Session expired or no active pharmacy assigned."), {
           status: 401,
           headers: secHeaders("text/html; charset=utf-8", DASH_CSP),
         });
@@ -383,8 +386,8 @@ export default {
         });
       }
       const ctx = await fetchOwnerContext(env, token);
-      if (!ctx) {
-        return new Response(renderLoginHtml("Session expired."), {
+      if (!ctx || ctx.error) {
+        return new Response(renderLoginHtml((ctx && ctx.error) || "Session expired."), {
           status: 401,
           headers: secHeaders("text/html; charset=utf-8", DASH_CSP),
         });
