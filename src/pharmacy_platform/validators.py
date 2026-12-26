@@ -39,7 +39,17 @@ def validate_public_profile(profile: dict[str, object]) -> ValidationOutcome:
         elif HTML_TAG_RE.search(val):
             errors.append(f"{field} must not contain HTML tags.")
 
-    for opt_field in ("drug_licence_number", "licence_holder_name", "pharmacist_name", "pharmacist_reg_number"):
+    for opt_field in (
+        "drug_licence_number",
+        "licence_valid_from",
+        "licence_valid_until",
+        "licence_holder_name",
+        "pharmacist_name",
+        "pharmacist_qualification",
+        "pharmacist_reg_number",
+        "pharmacist_duty_hours",
+        "pharmacist_photo_url",
+    ):
         val = profile.get(opt_field)
         if val is None or val == "":
             continue
