@@ -58,4 +58,52 @@ DO $$ BEGIN
  PERFORM public.founder_set_pharmacy_status('20000000-0000-0000-0000-000000000001','suspended');
  IF public.get_public_pharmacy('alpha-rx') IS NOT NULL THEN RAISE EXCEPTION 'suspended pharmacy exposed'; END IF;
 END $$;
+-- Exercise the new founder onboarding, host isolation, photo and restore paths.
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claims','{"sub":"10000000-0000-0000-0000-000000000003","aal":"aal2"}',true);
+DO $
+DECLARE v_id uuid; v_photo text := encode(decode('ffd8ff0000000000000000000000ffd9','hex'),'base64');
+BEGIN
+ v_id:=public.founder_create_pharmacy('new-rx','{"pharmacy_name":"New Rx","address":"Test","private_note":"hidden"}');
+ IF (SELECT public_profile ? 'private_note' FROM public.pharmacies WHERE id=v_id) THEN RAISE EXCEPTION 'private field saved'; END IF;
+ BEGIN
+  PERFORM public.founder_link_owner(v_id,'10000000-0000-0000-0000-000000000001');
+  RAISE EXCEPTION 'existing role overwritten';
+ EXCEPTION WHEN unique_violation THEN NULL;
+ END;
+ PERFORM public.founder_set_domain(v_id,'new.example',false);
+ PERFORM public.founder_set_pharmacy_status(v_id,'active');
+ IF public.get_public_pharmacy_by_host('new.example') IS NOT NULL THEN RAISE EXCEPTION 'unverified domain visible'; END IF;
+ PERFORM public.founder_set_domain(v_id,'new.example',true);
+ IF public.get_public_pharmacy_by_host('new.example')->>'slug'<>'new-rx' THEN RAISE EXCEPTION 'verified domain missing'; END IF;
+ BEGIN
+  PERFORM public.founder_set_domain('20000000-0000-0000-0000-000000000002','new.example',true);
+  RAISE EXCEPTION 'domain reassigned';
+ EXCEPTION WHEN unique_violation THEN NULL;
+ END;
+ BEGIN
+  PERFORM public.founder_set_photo(v_id,v_photo,false);
+  RAISE EXCEPTION 'unapproved photo accepted';
+ EXCEPTION WHEN invalid_parameter_value THEN NULL;
+ END;
+ PERFORM public.founder_set_photo(v_id,v_photo,true);
+ IF public.get_public_photo('new.example',true) IS DISTINCT FROM v_photo THEN RAISE EXCEPTION 'public photo missing'; END IF;
+ PERFORM public.founder_remove_photo(v_id);
+ IF public.get_public_photo('new.example',true) IS NOT NULL THEN RAISE EXCEPTION 'photo removal failed'; END IF;
+ PERFORM public.founder_set_pharmacy_status('20000000-0000-0000-0000-000000000001','active');
+END $;
+SELECT set_config('request.jwt.claims','{"sub":"10000000-0000-0000-0000-000000000001","aal":"aal1"}',true);
+DO $
+DECLARE archived uuid; active uuid;
+BEGIN
+ SELECT id INTO archived FROM public.inventory_versions WHERE status='archived' LIMIT 1;
+ SELECT active_inventory_version_id INTO active FROM public.pharmacies WHERE slug='alpha-rx';
+ PERFORM public.owner_restore_inventory(archived,active);
+ IF public.get_public_pharmacy('alpha-rx')->'inventory'->0->>'medicine_name'<>'A' THEN RAISE EXCEPTION 'owner rollback failed'; END IF;
+ BEGIN
+  PERFORM public.founder_create_pharmacy('bad-rx','{"pharmacy_name":"Bad","address":"Test"}');
+  RAISE EXCEPTION 'owner founder privilege';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+END $;
 ROLLBACK;
