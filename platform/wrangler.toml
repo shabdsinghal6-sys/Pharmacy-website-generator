@@ -7,5 +7,6 @@ compatibility_date = "2026-12-01"
 #   wrangler secret put SUPABASE_ANON_KEY
 
 [vars]
-# Optional fallback host for preview/QA before custom domain DNS propagates
+# Required exact HTTPS hostname for owner/founder sign-in and /p/<slug> previews.
+# Never use a customer-controlled custom domain as the dashboard host.
 FALLBACK_HOST = ""
