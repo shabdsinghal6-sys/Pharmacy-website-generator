@@ -91,7 +91,7 @@ BEGIN
  PERFORM public.founder_remove_photo(v_id);
  IF public.get_public_photo('new.example',true) IS NOT NULL THEN RAISE EXCEPTION 'photo removal failed'; END IF;
  PERFORM public.founder_set_pharmacy_status('20000000-0000-0000-0000-000000000001','active');
-END $;
+END $$;
 SELECT set_config('request.jwt.claims','{"sub":"10000000-0000-0000-0000-000000000001","aal":"aal1"}',true);
 DO $$
 DECLARE archived uuid; active uuid;
@@ -105,5 +105,5 @@ BEGIN
   RAISE EXCEPTION 'owner founder privilege';
  EXCEPTION WHEN insufficient_privilege THEN NULL;
  END;
-END $;
+END $$;
 ROLLBACK;
