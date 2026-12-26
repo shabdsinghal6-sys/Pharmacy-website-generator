@@ -313,9 +313,9 @@ def parse_and_validate_inventory(
         if not any(cell.strip() for cell in raw_row):
             continue
 
-        def get_cell(field_name: str) -> str:
+        def get_cell(field_name: str, row: list[str] = raw_row) -> str:
             idx = header_index[mapping[field_name]]
-            return raw_row[idx] if idx < len(raw_row) else ""
+            return row[idx] if idx < len(row) else ""
 
         med_name, err1 = _check_text_field(get_cell("medicine_name"), row_num, "medicine_name")
         strength, err2 = _check_text_field(get_cell("strength"), row_num, "strength")
