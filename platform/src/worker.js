@@ -7,6 +7,7 @@
  */
 
 import { DASHBOARD_IMPORT_JS } from "./xlsx-client.js";
+import { PHOTO_JS } from "./photo-client.js";
 
 const PUBLIC_CSP =
   "default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
@@ -386,14 +387,21 @@ async function fetchAccount(env,token) {
   return resp?.ok ? await resp.json() : null;
 }
 function founderPage(title,content,csrf) {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><style>*{box-sizing:border-box}body{font:16px system-ui;background:#eef5f2;color:#12202e;margin:0;padding:clamp(1rem,4vw,3rem)}main{max-width:1050px;margin:auto}header,section{background:white;padding:1.5rem;border-radius:18px;margin-bottom:1rem;box-shadow:0 8px 30px #12202e0a}header{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;border-top:5px solid #0f6e56}h1,h2{margin:.2rem 0}.scroll{overflow:auto}table{border-collapse:collapse;width:100%;min-width:680px}th,td{text-align:left;padding:1rem .5rem;border-bottom:1px solid #dce4ec}button,select,input{font:inherit;padding:.6rem;border-radius:8px}button{background:#0f6e56;color:white;border:0}form{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}</style></head><body><main><header><h1>${esc(title)}</h1><form method="POST" action="/dashboard/logout"><input type="hidden" name="csrf_token" value="${esc(csrf)}"><button>Sign out</button></form></header><section>${content}</section></main></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><style>*{box-sizing:border-box}body{font:16px system-ui;background:#eef5f2;color:#12202e;margin:0;padding:clamp(1rem,4vw,3rem)}main{max-width:1050px;margin:auto}header,section{background:white;padding:1.5rem;border-radius:18px;margin-bottom:1rem;box-shadow:0 8px 30px #12202e0a}header{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;border-top:5px solid #0f6e56}h1,h2{margin:.2rem 0}.scroll{overflow:auto}table{border-collapse:collapse;width:100%;min-width:680px}th,td{text-align:left;padding:1rem .5rem;border-bottom:1px solid #dce4ec}button,select,input{font:inherit;padding:.6rem;border-radius:8px}button{background:#0f6e56;color:white;border:0}form{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}.panel{margin-top:1.5rem;padding:1.3rem 0;border-top:1px solid #dce4ec}.panel p{color:#526274}.intake{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));align-items:end;gap:1rem}.intake label{display:flex;flex-direction:column;gap:.35rem;font-size:.85rem;font-weight:600}.intake input,.intake select{width:100%;min-width:0;border:1px solid #baccc6}.intake label:has(input[type=checkbox]){display:flex;flex-direction:row;align-items:center}.intake input[type=checkbox]{width:auto}button{min-height:44px;cursor:pointer}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #70b8a2;outline-offset:2px}</style></head><body><main><header><h1>${esc(title)}</h1><form method="POST" action="/dashboard/logout"><input type="hidden" name="csrf_token" value="${esc(csrf)}"><button>Sign out</button></form></header><section>${content}</section></main></body></html>`;
 }
 function mfaPage(csrf, enrolled, error="") {
   return founderPage("Verify founder access",`<p>${esc(error || (enrolled ? "Enter the six-digit code from your authenticator app." : "A verified TOTP authenticator must be enrolled during authorized account setup."))}</p>${enrolled ? `<form method="POST" action="/dashboard/mfa"><input type="hidden" name="csrf_token" value="${esc(csrf)}"><label for="code">Authenticator code</label><input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required><button>Verify</button></form>` : ""}`,csrf);
 }
+const PROFILE_FIELDS=[["pharmacy_name","Pharmacy name"],["address","Address"],["drug_licence_number","Drug licence number"],["licence_holder_name","Licence holder"],["pharmacist_name","Registered pharmacist"],["pharmacist_reg_number","Registration number"],["pharmacist_qualification","Qualification"],["pharmacist_duty_hours","Duty hours"],["licence_valid_from","Licence valid from"],["licence_valid_until","Licence valid until"]];
 function founderListing(pharmacies,csrf){
+  const hidden=`<input type="hidden" name="csrf_token" value="${esc(csrf)}">`;
+  const select=`<label>Pharmacy <select name="pharmacy_id" required><option value="">Choose pharmacy</option>${pharmacies.map(p=>`<option value="${esc(p.id)}">${esc(p.public_profile?.pharmacy_name||p.slug)}</option>`).join("")}</select></label>`;
+  const create=`<div class="panel"><h2>Register pharmacy</h2><form method="POST" action="/dashboard/founder/create" class="intake">${hidden}<label>URL slug<input name="slug" required pattern="[a-z0-9][a-z0-9-]{1,61}[a-z0-9]" placeholder="sunrise-medical"></label>${PROFILE_FIELDS.map(([key,label])=>`<label>${label}<input name="${key}" maxlength="300" ${["pharmacy_name","address"].includes(key)?"required":""} ${key.startsWith("licence_valid_")?'type="date"':""}></label>`).join("")}<button type="submit">Create draft pharmacy</button></form></div>`;
+  const management=`<div class="panel"><h2>Link invited owner</h2><p>Invite the owner through Supabase Authentication first, then enter their account UUID. Existing roles are never overwritten.</p><form method="POST" action="/dashboard/founder/link-owner" class="intake">${hidden}${select}<label>Invited user UUID<input name="user_id" required></label><button>Link owner</button></form></div>
+<div class="panel"><h2>Custom domain</h2><p>Set verified only after Cloudflare confirms domain ownership and valid HTTPS. Pending hostnames are not publicly routed.</p><form method="POST" action="/dashboard/founder/domain" class="intake">${hidden}${select}<label>Hostname<input name="hostname" placeholder="pharmacy.example.com" required></label><label>Domain status<select name="verified"><option value="false">Pending / disable</option><option value="true">Verified in Cloudflare</option></select></label><label><input type="checkbox" name="confirm" required> I confirm this mapping and its status.</label><button>Save mapping</button></form></div>
+<div class="panel"><h2>Pharmacist photograph</h2><p>Only publish the authorized pharmacist photograph. The image is converted to a small JPEG without original metadata.</p><form id="photo-form" method="POST" action="/dashboard/founder/photo" enctype="multipart/form-data" class="intake">${hidden}${select}<label>Photo<input id="photo_file" name="photo_file" type="file" accept="image/jpeg,image/png,image/webp" required></label><label><input type="checkbox" name="confirm" required> I confirm publication is authorized and documented.</label><p id="photo-status" role="status"></p><button type="submit">Publish photograph</button></form><form method="POST" action="/dashboard/founder/remove-photo">${hidden}${select}<label><input type="checkbox" name="confirm" required> Remove the public photograph.</label><button>Remove photograph</button></form></div><script src="/dashboard/photo.js" defer></script>`;
   const rows=pharmacies.map(p=>`<tr><td><strong>${esc(p.public_profile?.pharmacy_name || p.slug)}</strong><br>${esc(p.slug)}</td><td>${esc(p.status)}</td><td>${esc(p.active_updated_at || "Never")}</td><td><form method="POST" action="/dashboard/founder/status"><input type="hidden" name="csrf_token" value="${esc(csrf)}"><input type="hidden" name="pharmacy_id" value="${esc(p.id)}"><select name="status" aria-label="New status">${["draft","active","suspended"].map(v=>`<option ${v===p.status?"selected":""}>${v}</option>`).join("")}</select><label><input type="checkbox" name="confirm_status" required> Confirm</label><button>Update</button></form></td></tr>`).join("");
-  return founderPage("Pharmacy management",`<h2>Pharmacies</h2><p>Showing up to 100 records. Status changes are audited.</p><div class="scroll"><table><thead><tr><th>Pharmacy</th><th>Status</th><th>Stock updated</th><th>Change status</th></tr></thead><tbody>${rows || '<tr><td colspan="4">No pharmacies yet.</td></tr>'}</tbody></table></div>`,csrf);
+  return founderPage("Pharmacy management",`<h2>Pharmacies</h2><p>Showing up to 100 records. Status changes are audited.</p><div class="scroll"><table><thead><tr><th>Pharmacy</th><th>Status</th><th>Stock updated</th><th>Change status</th></tr></thead><tbody>${rows || '<tr><td colspan="4">No pharmacies yet.</td></tr>'}</tbody></table></div>${create}${management}`,csrf);
 }
 async function fetchOwnerContext(env, token) {
   const base = env.SUPABASE_URL.replace(/\/$/, "");
@@ -446,6 +454,7 @@ export default {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/dashboard") && (!env.FALLBACK_HOST || url.hostname.toLowerCase() !== env.FALLBACK_HOST.toLowerCase())) return new Response("Not found",{status:404,headers:dashboardHeaders("text/plain")});
 
+    if (url.pathname === "/dashboard/photo.js" && request.method === "GET") return new Response(PHOTO_JS,{headers:dashboardHeaders("application/javascript; charset=utf-8")});
     if (url.pathname === "/dashboard/import.js" && request.method === "GET") return new Response(DASHBOARD_IMPORT_JS,{headers:dashboardHeaders("application/javascript; charset=utf-8")});
     if (url.pathname === "/healthz") {
       return new Response(JSON.stringify({ ok: true }), {
@@ -484,7 +493,7 @@ export default {
       if (request.headers.get("Origin") !== url.origin) return new Response("Invalid origin", {status:403,headers:dashboardHeaders("text/plain")});
       const reader = request.body?.getReader();
       let size = 0; const chunks = [];
-      const limit = url.pathname === "/dashboard/upload" ? MAX_FORM_BYTES : 16384;
+      const limit = url.pathname === "/dashboard/upload" ? MAX_FORM_BYTES : url.pathname === "/dashboard/founder/photo" ? 327680 : 16384;
       if (!reader) return new Response("Missing form", {status:400,headers:dashboardHeaders("text/plain")});
       try {
         while (true) {
@@ -569,6 +578,40 @@ export default {
       const session=await verify.json();
       if (!session.access_token) return new Response("MFA session unavailable",{status:502,headers:dashboardHeaders("text/plain")});
       return new Response(null,{status:303,headers:dashboardHeaders("text/plain",{Location:"/dashboard","Set-Cookie":sessionCookie(session.access_token,session.expires_in)})});
+    }
+    if (["/dashboard/founder/create","/dashboard/founder/link-owner","/dashboard/founder/domain","/dashboard/founder/photo","/dashboard/founder/remove-photo"].includes(url.pathname) && request.method==="POST"){
+      const token=getCookie(request,"__Host-sb_access_token"),form=await request.formData().catch(()=>null);
+      if(!token||!form||!csrfValid(request,String(form.get("csrf_token")||"")))return new Response("Unauthorized",{status:403,headers:dashboardHeaders("text/plain")});
+      const allowed=await fetchWithTimeout(`${base}/rest/v1/rpc/is_active_founder`,{method:"POST",headers:sbHeaders(env,token),body:"{}"});
+      if(!allowed?.ok||await allowed.json()!==true)return new Response("Founder MFA required",{status:403,headers:dashboardHeaders("text/plain")});
+      let rpc,payload;
+      const id=String(form.get("pharmacy_id")||""),confirmed=form.get("confirm")==="on";
+      if(url.pathname.endsWith("/create")){
+        rpc="founder_create_pharmacy";payload={p_slug:String(form.get("slug")||"").trim().toLowerCase(),p_profile:Object.fromEntries(PROFILE_FIELDS.map(([key])=>[key,String(form.get(key)||"").trim()]))};
+      }else{
+        if(!validUuid(id))return new Response("Invalid pharmacy",{status:400,headers:dashboardHeaders("text/plain")});
+        if(url.pathname.endsWith("/link-owner")){
+          const userId=String(form.get("user_id")||"");
+          if(!validUuid(userId))return new Response("Invalid account UUID",{status:400,headers:dashboardHeaders("text/plain")});
+          rpc="founder_link_owner";payload={p_pharmacy_id:id,p_user_id:userId};
+        }else if(url.pathname.endsWith("/domain")){
+          const hostname=String(form.get("hostname")||"").trim().toLowerCase(),verified=form.get("verified");
+          if(!confirmed||hostname===env.FALLBACK_HOST.toLowerCase()||!["true","false"].includes(verified))return new Response("Invalid or unconfirmed domain",{status:400,headers:dashboardHeaders("text/plain")});
+          rpc="founder_set_domain";payload={p_pharmacy_id:id,p_hostname:hostname,p_verified:verified==="true"};
+        }else if(url.pathname.endsWith("/remove-photo")){
+          if(!confirmed)return new Response("Confirmation required",{status:400,headers:dashboardHeaders("text/plain")});
+          rpc="founder_remove_photo";payload={p_pharmacy_id:id};
+        }else{
+          const file=form.get("photo_file");
+          if(!confirmed||!file||typeof file.arrayBuffer!=="function"||file.size>262144||file.type!=="image/jpeg")return new Response("Prepared JPEG and confirmation required",{status:400,headers:dashboardHeaders("text/plain")});
+          const bytes=new Uint8Array(await file.arrayBuffer());
+          if(bytes.length<16||bytes[0]!==255||bytes[1]!==216||bytes[2]!==255||bytes.at(-2)!==255||bytes.at(-1)!==217)return new Response("Invalid JPEG",{status:400,headers:dashboardHeaders("text/plain")});
+          let binary="";for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
+          rpc="founder_set_photo";payload={p_pharmacy_id:id,p_jpeg_base64:btoa(binary),p_confirm_publication:true};
+        }
+      }
+      const result=await fetchWithTimeout(`${base}/rest/v1/rpc/${rpc}`,{method:"POST",headers:sbHeaders(env,token),body:JSON.stringify(payload)});
+      return result?.ok?new Response(null,{status:303,headers:dashboardHeaders("text/plain",{Location:"/dashboard"})}):new Response("Operation rejected. Check the supplied values and current account permissions.",{status:409,headers:dashboardHeaders("text/plain")});
     }
     if (url.pathname === "/dashboard/founder/status" && request.method === "POST") {
       const token=getCookie(request,"__Host-sb_access_token"),form=await request.formData().catch(()=>null);
