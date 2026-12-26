@@ -123,6 +123,18 @@ function sbHeaders(env, bearerToken = null) {
   return h;
 }
 
+async function fetchWithTimeout(resource, init = {}, timeoutMs = 10000) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(resource, { ...init, signal: controller.signal });
+  } catch (_err) {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 function renderPublicHtml(data) {
   const profile = data.public_profile && typeof data.public_profile === "object" ? data.public_profile : {};
   const name = esc(profile.pharmacy_name || data.slug);
@@ -290,6 +302,10 @@ function renderDashboardHtml(pharmacy, items, versions, notice = "", isError = f
         <input type="checkbox" name="confirm_publish" required>
         I reviewed this file and authorize publishing this full replacement.
       </label>
+      <label style="display:flex;gap:.5rem;align-items:center;margin-top:.5rem">
+        <input type="checkbox" name="confirm_mass_deletion" required>
+        I understand medicines missing from the file may be removed.
+      </label>
       <button type="submit">Validate &amp; Publish</button>
     </form>
   </div>
@@ -322,7 +338,7 @@ async function fetchOwnerContext(env, token) {
   const roles = await roleResp.json();
   const role = roles[0];
   if (!role) return { error: "No user_roles row visible for this account" };
-  if (role.status !== "active" || !role.pharmacy_id) {
+  if (role.role !== "pharmacy_owner" || role.status !== "active" || !role.pharmacy_id) {
     return { error: `Account role=${role.role}, status=${role.status}, pharmacy_id=${role.pharmacy_id}` };
   }
 
@@ -360,7 +376,25 @@ export default {
     if (url.pathname === "/healthz") {
       return new Response(JSON.stringify({ ok: true }), {
         status: 200,
-        headers: secHeaders("application/json; charset=utf-8"),
+        headers: secHeaders("application/json; charset=utf-8", PUBLIC_CSP, { "Cache-Control": "no-store" }),
+      });
+    }
+
+    if (url.pathname === "/public.js") {
+      return new Response(PUBLIC_JS, {
+        status: 200,
+        headers: secHeaders("application/javascript; charset=utf-8", PUBLIC_CSP, {
+          "Cache-Control": "public, max-age=3600, immutable",
+        }),
+      });
+    }
+
+    if (url.pathname === "/public.css") {
+      return new Response(PUBLIC_CSS, {
+        status: 200,
+        headers: secHeaders("text/css; charset=utf-8", PUBLIC_CSP, {
+          "Cache-Control": "public, max-age=3600, immutable",
+        }),
       });
     }
 
@@ -611,7 +645,7 @@ export default {
 
     let rpcResp;
     try {
-      rpcResp = await fetch(`${base}/rest/v1/rpc/get_public_pharmacy`, {
+      rpcResp = await fetchWithTimeout(`${base}/rest/v1/rpc/get_public_pharmacy`, {
         method: "POST",
         headers: sbHeaders(env),
         body: JSON.stringify({ p_slug: slug }),
@@ -623,7 +657,7 @@ export default {
       });
     }
 
-    if (!rpcResp.ok) {
+    if (!rpcResp || !rpcResp.ok) {
       return new Response("Upstream error", { status: 503, headers: secHeaders("text/plain; charset=utf-8") });
     }
 
