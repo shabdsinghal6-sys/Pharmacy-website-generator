@@ -1,40 +1,26 @@
-# Security, Reliability & Design Remediation Report
-
-## Scope
-
-This report records the read-only audit requested on 2026-12-26 and the remediation branch created from the main branch.
+# Security, Reliability & Design Remediation
 
 ## Implemented on audit-remediation
 
-- Added 0004_security_hardening.sql.
-- Normalized and case-insensitively constrained custom hostnames.
-- Added an explicit public-profile field allowlist.
-- Added inventory tenant/version consistency enforcement.
-- Added CSRF protection to cloud dashboard forms.
-- Added Host-prefixed session cookies and no-store caching for dashboard responses.
-- Added bounded upstream fetches with timeouts.
-- Added explicit publish confirmations, source hashes, and idempotency keys.
-- Replaced naïve comma splitting with quoted-field-aware CSV parsing.
-- Added UTF-8, file-size, row-count, duplicate, formula, HTML, and quantity validation in the Worker.
-- Added cached public assets and an improved public pharmacy page with accessible search.
-- Added expanded public-disclosure validation and responsive dashboard styling.
-- Added SQLite WAL, busy-timeout, and synchronous-mode configuration.
-- Hardened malformed Content-Length and invalid inventory-mode handling.
-- Expanded secret scanning to tracked source/configuration files.
-- Added GitHub Actions checks for Python tests, Ruff, Worker syntax, and secret scanning.
+- Public profile allowlist, normalized hostname constraints, tenant/version consistency trigger.
+- Trusted dashboard hostname, secure Host-prefixed cookies, no-store dashboard responses, CSRF and same-origin checks, request-size limits and bounded upstream requests.
+- Strict CSV validation including malformed quoting, duplicate headers, row lengths, unsafe text, invalid quantities and duplicate medicines.
+- Transactional cloud inventory staging, database-enforced row validation, actual added/changed/removed counts, separate confirmation, deletion approval, stale-preview rejection and atomic publication. Superseded previews are marked failed.
+- Founder MFA is enforced by the database using the verified AAL2 claim; founder workspace lists pharmacies and allows audited status changes. A founder restoration RPC is available; founder account enrollment, invitations and domain management are not yet exposed in the cloud UI.
+- Responsive public pages, search, accessible labels, stock table available even without JavaScript, redesigned owner and founder dashboards and local generator.
+- Local SQLite WAL, busy timeout, malformed request handling, inventory-mode validation, optional disclosure fields.
+- CI for Python tests, Ruff, security gate, Worker regression tests, and PostgreSQL migrations/tenant/MFA/publication tests against an isolated disposable database.
 
-## Remaining verification before production
+## Configuration before staging
 
-- Apply migrations to an isolated Supabase staging project.
-- Run cross-tenant RLS attack tests.
-- Verify CSRF, cookie, and dashboard behavior in a real browser.
-- Run Worker syntax and CI checks successfully.
-- Test quoted CSV, malformed UTF-8, oversized uploads, duplicate submissions, and concurrent publication.
-- Perform backup restoration into a clean staging database.
-- Verify the official UP notification and privacy requirements.
-- Test mobile accessibility and real pharmacy onboarding.
-- Obtain explicit founder approval before production deployment.
+Set FALLBACK_HOST in platform/wrangler.toml to the exact trusted dashboard hostname. The dashboard intentionally refuses requests on custom pharmacy domains or when this is unset. Ensure auth users are invited and role records assigned in authorized provisioning tooling. The founder must enroll and verify a TOTP authenticator through authorized Supabase account setup before the first cloud dashboard login. The worker only uses the anon key and user tokens.
 
-## Production rule
+Apply all migrations in order to a separate staging project after backup and conflict checks. Migration 0004 can fail on existing duplicate hostnames; resolve conflicts explicitly before applying. Migration 0005 revokes direct authenticated inventory INSERT and the legacy public publication RPC; use stage_owner_inventory and confirm_owner_inventory instead. Founder restore is restricted to the new AAL2-gated RPC.
 
-This branch must not be deployed to production until the remaining staging, legal, security, and recovery checks pass.
+## Remaining before production
+
+- Live Supabase/Cloudflare integration: Auth MFA factor enrollment, stage/confirm, concurrent publication, rate limits, session expiry, browser/mobile accessibility and cross-tenant checks.
+- Configure provider-side abuse/rate controls, monitoring and backup restoration drill.
+- Cloud uploads currently support UTF-8 CSV; local generator supports CSV and XLSX. Native cloud XLSX, full founder onboarding/invitations, domain management, photo storage and graphical rollback/history controls remain incomplete.
+- Verify the official UP notification and privacy requirements; do not advertise legal compliance without that verification.
+- No production deployment or main-branch merge was authorized or performed.
