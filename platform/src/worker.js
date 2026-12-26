@@ -52,7 +52,7 @@ const PUBLIC_JS = String.raw`(function () {
 const DASH_CSP =
   "default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
-const FORMULA_PREFIXES = ["=", "+", "-", "@", "\t", "\r"];
+const MAX_FORM_BYTES = 2 * 1024 * 1024 + 65536;
 const HTML_TAG_RE = /<\s*\/?\s*(?:script|iframe|object|embed|svg|img|style|link|meta|a)\b/i;
 
 function secHeaders(contentType = "text/html; charset=utf-8", csp = PUBLIC_CSP, extra = {}) {
@@ -150,17 +150,18 @@ function renderPublicHtml(data) {
     .map(([label, key]) => `<div class="meta-item"><span class="meta-label">${esc(label)}</span><span class="meta-value">${esc(profile[key])}</span></div>`)
     .join("");
   const inventory = Array.isArray(data.inventory) ? data.inventory : [];
+  const tableRows = inventory.map(i => `<tr><td>${esc(i.medicine_name)}</td><td>${esc(i.strength)}</td><td>${esc(i.manufacturer)}</td><td class="qty">${esc(i.quantity)}</td></tr>`).join("");
   const safeJson = JSON.stringify(inventory)
     .replaceAll("<", "\\u003c").replaceAll(">", "\\u003e").replaceAll("&", "\\u0026")
     .replaceAll("\u2028", "\\u2028").replaceAll("\u2029", "\\u2029");
   return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${name} — Public Pharmacy Information</title><link rel="stylesheet" href="/public.css"></head>
-<body><main class="container"><header class="hero"><p class="eyebrow">Verified public information</p><h1>${name}</h1>
+<body><main class="container"><header class="hero"><p class="eyebrow">Public pharmacy information</p><h1>${name}</h1>
 <span class="badge">Last inventory update: ${updated}</span><div class="meta-grid">${meta || '<p class="muted">No public profile details have been published.</p>'}</div></header>
-<section class="card" aria-label="Medicine stock"><div class="toolbar"><div><h2>Medicine stock</h2><p class="muted">Latest published inventory</p></div><span id="result-count" class="badge">0 item(s)</span></div>
+<section class="card" aria-label="Medicine stock"><div class="toolbar"><div><h2>Medicine stock</h2><p class="muted">Latest published inventory</p></div><span id="result-count" class="badge" aria-live="polite">${inventory.length} item(s)</span></div>
 <label for="search">Search medicine, strength, or manufacturer</label><input id="search" type="search" placeholder="Start typing to filter stock" autocomplete="off">
-<div class="table-wrap"><table><caption class="sr-only">Available medicine stock</caption><thead><tr><th>Medicine</th><th>Strength</th><th>Manufacturer</th><th>Quantity</th></tr></thead><tbody id="inventory-body"></tbody></table></div></section>
+<div class="table-wrap"><table><caption class="sr-only">Available medicine stock</caption><thead><tr><th>Medicine</th><th>Strength</th><th>Manufacturer</th><th>Quantity</th></tr></thead><tbody id="inventory-body">${tableRows || '<tr><td colspan="4">No inventory published yet.</td></tr>'}</tbody></table></div></section>
 <footer>Public read-only pharmacy listing.</footer></main><script id="inventory-data" type="application/json">${safeJson}</script><script src="/public.js" defer></script></body></html>`;
 }
 
@@ -280,7 +281,7 @@ function sha256Hex(bytes) {
   );
 }
 
-function renderDashboardHtml(pharmacy, items, versions, notice = "", isError = false, csrfToken = "") {
+function renderDashboardHtml(pharmacy, items, versions, notice = "", isError = false, csrfToken = "", preview = null) {
   const name = esc((pharmacy.public_profile || {}).pharmacy_name || pharmacy.slug);
   const invRows = items
     .map(
@@ -302,7 +303,7 @@ function renderDashboardHtml(pharmacy, items, versions, notice = "", isError = f
   <title>Owner Dashboard — ${name}</title>
   <style>
     body{font-family:system-ui,sans-serif;max-width:960px;margin:0 auto;padding:1.25rem;background:#f6f8fb;color:#12202e}
-    .card{background:#fff;border:1px solid #dce4ec;border-radius:12px;padding:1.25rem;margin-bottom:1rem}
+    *{box-sizing:border-box} .card{background:#fff;border:1px solid #dce4ec;border-radius:16px;padding:1.5rem;margin-bottom:1rem;box-shadow:0 8px 30px #12202e08}.top{border-top:4px solid #0f6e56}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:.75rem;margin:1rem 0}.metric{padding:1rem;background:#eef6f3;border-radius:12px}.metric strong{display:block;font-size:1.6rem}.metric span{font-size:.8rem;color:#526274}.table-wrap{overflow:auto}a{color:#0f6e56}button{min-height:44px}button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #70b8a2;outline-offset:3px}
     table{width:100%;border-collapse:collapse;font-size:.9rem}
     th,td{text-align:left;padding:.5rem;border-bottom:1px solid #dce4ec}
     button{background:#0f6e56;color:#fff;border:none;padding:.5rem .85rem;border-radius:8px;font-weight:600;cursor:pointer}
@@ -328,40 +329,34 @@ function renderDashboardHtml(pharmacy, items, versions, notice = "", isError = f
 
   ${notice ? `<div class="card"><p class="${isError ? "err" : "ok"}" style="margin:0">${esc(notice)}</p></div>` : ""}
 
+  ${preview ? `<section class="card"><h2>Review stock changes</h2><p>Nothing has been published yet. Review the changes below.</p><div class="metrics">${[["New total",preview.row_count],["Added",preview.added],["Changed",preview.changed],["Removed",preview.removed]].map(([name,value])=>`<div class="metric"><strong>${esc(value)}</strong><span>${name}</span></div>`).join("")}</div><form method="POST" action="/dashboard/publish"><input type="hidden" name="csrf_token" value="${esc(csrfToken)}"><input type="hidden" name="draft_id" value="${esc(preview.draft_id)}"><label style="display:block;margin:1rem 0"><input type="checkbox" name="confirm_publish" required> I approve this inventory replacement.</label>${preview.removed > 0 ? '<label style="display:block;margin:1rem 0"><input type="checkbox" name="confirm_mass_deletion" required> I approve removing the medicines missing from this file.</label>' : ''}<button type="submit">Publish inventory</button></form></section>` : ""}
   <div class="card">
-    <h2 style="margin-top:0;font-size:1.1rem">Upload &amp; Publish CSV Inventory</h2>
+    <h2 style="margin-top:0;font-size:1.1rem">Upload inventory CSV</h2>
     <p style="color:#526274;font-size:.85rem">Columns: <code>medicine_name,strength,manufacturer,quantity</code> (full replacement, atomic swap).</p>
     <form method="POST" action="/dashboard/upload" enctype="multipart/form-data">
       <input type="hidden" name="csrf_token" value="${esc(csrfToken)}">
       <input type="hidden" name="idempotency_key" value="${crypto.randomUUID()}">
       <label for="csv_file">Inventory CSV</label>
       <input id="csv_file" type="file" name="csv_file" accept=".csv" required>
-      <label style="display:flex;gap:.5rem;align-items:center;margin-top:.75rem">
-        <input type="checkbox" name="confirm_publish" required>
-        I reviewed this file and authorize publishing this full replacement.
-      </label>
-      <label style="display:flex;gap:.5rem;align-items:center;margin-top:.5rem">
-        <input type="checkbox" name="confirm_mass_deletion" required>
-        I understand medicines missing from the file may be removed.
-      </label>
-      <button type="submit">Validate &amp; Publish</button>
+      <p>Review the changes before publishing. Excel users can export as CSV UTF-8.</p>
+      <button type="submit">Preview changes</button>
     </form>
   </div>
 
   <div class="card">
     <h2 style="margin-top:0;font-size:1.1rem">Active Inventory (${items.length})</h2>
-    <table>
+    <div class="table-wrap"><table>
       <thead><tr><th>Medicine</th><th>Strength</th><th>Manufacturer</th><th>Qty</th></tr></thead>
       <tbody>${invRows || '<tr><td colspan="4">No inventory published yet.</td></tr>'}</tbody>
-    </table>
+    </table></div>
   </div>
 
   <div class="card">
     <h2 style="margin-top:0;font-size:1.1rem">Recent Versions</h2>
-    <table>
+    <div class="table-wrap"><table>
       <thead><tr><th>Version</th><th>Mode</th><th>Status</th><th>Rows</th><th>Published</th></tr></thead>
       <tbody>${verRows || '<tr><td colspan="5">No versions yet.</td></tr>'}</tbody>
-    </table>
+    </table></div>
   </div>
 </body>
 </html>`;
@@ -372,7 +367,7 @@ async function fetchOwnerContext(env, token) {
   const headers = sbHeaders(env, token);
 
   const roleResp = await fetchWithTimeout(`${base}/rest/v1/user_roles?select=role,pharmacy_id,status&limit=1`, { headers });
-  if (!roleResp || !roleResp.ok) return { error: `user_roles query failed (HTTP ${roleResp.status})` };
+  if (!roleResp?.ok) return { error: "Account service temporarily unavailable." };
   const roles = await roleResp.json();
   const role = roles[0];
   if (!role) return { error: "No user_roles row visible for this account" };
@@ -384,10 +379,10 @@ async function fetchOwnerContext(env, token) {
     `${base}/rest/v1/pharmacies?id=eq.${encodeURIComponent(role.pharmacy_id)}&select=id,slug,status,public_profile,active_inventory_version_id,active_updated_at&limit=1`,
     { headers }
   );
-  if (!phResp || !phResp.ok) return { error: `pharmacies query failed (HTTP ${phResp.status})` };
+  if (!phResp?.ok) return { error: "Pharmacy service temporarily unavailable." };
   const pharmacies = await phResp.json();
   const pharmacy = pharmacies[0];
-  if (!pharmacy) return { error: "Linked pharmacy not visible under RLS" };
+  if (!pharmacy || pharmacy.status !== "active") return { error: "No active pharmacy assigned." };
 
   let items = [];
   if (pharmacy.active_inventory_version_id) {
@@ -395,14 +390,16 @@ async function fetchOwnerContext(env, token) {
       `${base}/rest/v1/inventory_items?version_id=eq.${encodeURIComponent(pharmacy.active_inventory_version_id)}&select=medicine_name,strength,manufacturer,quantity&order=medicine_name.asc`,
       { headers }
     );
-    if (itResp && itResp.ok) items = await itResp.json();
+    if (!itResp?.ok) return { error: "Inventory temporarily unavailable." };
+    items = await itResp.json();
   }
 
   const vResp = await fetchWithTimeout(
     `${base}/rest/v1/inventory_versions?pharmacy_id=eq.${encodeURIComponent(pharmacy.id)}&select=id,version_number,mode,status,row_count,published_at&order=version_number.desc&limit=10`,
     { headers }
   );
-  const versions = vResp && vResp.ok ? await vResp.json() : [];
+  if (!vResp?.ok) return { error: "Version history temporarily unavailable." };
+  const versions = await vResp.json();
 
   return { pharmacy, items, versions };
 }
@@ -444,10 +441,27 @@ export default {
     }
 
     const base = env.SUPABASE_URL.replace(/\/$/, "");
-
+    if (url.pathname.startsWith("/dashboard") && request.method === "POST") {
+      if (request.headers.get("Origin") !== url.origin) return new Response("Invalid origin", {status:403,headers:dashboardHeaders("text/plain")});
+      const reader = request.body?.getReader();
+      let size = 0; const chunks = [];
+      const limit = url.pathname === "/dashboard/upload" ? MAX_FORM_BYTES : 16384;
+      if (!reader) return new Response("Missing form", {status:400,headers:dashboardHeaders("text/plain")});
+      try {
+        while (true) {
+          const {done,value} = await reader.read();
+          if (done) break;
+          size += value.length;
+          if (size > limit) { await reader.cancel(); return new Response("Request too large", {status:413,headers:dashboardHeaders("text/plain")}); }
+          chunks.push(value);
+        }
+        request = new Request(request.url,{method:request.method,headers:request.headers,body:new Blob(chunks)});
+      } catch { return new Response("Invalid request", {status:400,headers:dashboardHeaders("text/plain")}); }
+    }
     // ---- Cloud Owner Dashboard Routes ----
     if (url.pathname === "/dashboard/logout" && request.method === "POST") {
-      const form = await request.formData();
+      const form = await request.formData().catch(() => null);
+      if (!form) return new Response("Malformed form", {status:400,headers:dashboardHeaders("text/plain")});
       if (!csrfValid(request, String(form.get("csrf_token") || ""))) {
         return new Response("Invalid CSRF token", { status: 403, headers: dashboardHeaders("text/plain; charset=utf-8") });
       }
@@ -461,7 +475,8 @@ export default {
     }
 
     if (url.pathname === "/dashboard/login" && request.method === "POST") {
-      const form = await request.formData();
+      const form = await request.formData().catch(() => null);
+      if (!form) return new Response("Malformed form", {status:400,headers:dashboardHeaders("text/plain")});
       if (!csrfValid(request, String(form.get("csrf_token") || ""))) {
         return new Response(renderLoginHtml("Invalid CSRF token.", newCsrfValue(request)), {
           status: 403,
@@ -537,7 +552,8 @@ export default {
           headers: dashboardHeaders("text/html; charset=utf-8", { "Set-Cookie": csrfCookie(csrf) }),
         });
       }
-      const form = await request.formData();
+      const form = await request.formData().catch(() => null);
+      if (!form) return new Response("Malformed form", {status:400,headers:dashboardHeaders("text/plain")});
       if (!csrfValid(request, String(form.get("csrf_token") || ""))) {
         return new Response("Invalid CSRF token", { status: 403, headers: dashboardHeaders("text/plain; charset=utf-8") });
       }
@@ -569,106 +585,30 @@ export default {
           status: 422, headers: dashboardHeaders(),
         });
       }
-      if (String(form.get("confirm_publish") || "") !== "on" ||
-          String(form.get("confirm_mass_deletion") || "") !== "on") {
-        return new Response(renderDashboardHtml(ctx.pharmacy, ctx.items, ctx.versions, "Both publication and full-replacement confirmations are required.", true, csrf), {
-          status: 400, headers: dashboardHeaders(),
-        });
-      }
-
-      const idempotencyKey = String(form.get("idempotency_key") || "").trim();
-      if (!/^[a-zA-Z0-9_-]{16,128}$/.test(idempotencyKey)) {
-        return new Response(renderDashboardHtml(ctx.pharmacy, ctx.items, ctx.versions, "Invalid upload idempotency key.", true, csrf), {
-          status: 400, headers: dashboardHeaders(),
-        });
-      }
-
-      const existingKeys = new Set(ctx.items.map((item) =>
-        String(item.medicine_name).toLowerCase() + "::" +
-        String(item.strength).toLowerCase() + "::" +
-        String(item.manufacturer).toLowerCase()
-      ));
-      const incomingKeys = new Set(parsed.rows.map((item) =>
-        String(item.medicine_name).toLowerCase() + "::" +
-        String(item.strength).toLowerCase() + "::" +
-        String(item.manufacturer).toLowerCase()
-      ));
-      const removedCount = [...existingKeys].filter((key) => !incomingKeys.has(key)).length;
-      if (existingKeys.size > 0 && removedCount / existingKeys.size > 0.25 &&
-          String(form.get("confirm_mass_deletion") || "") !== "on") {
-        return new Response(renderDashboardHtml(ctx.pharmacy, ctx.items, ctx.versions, "This upload would remove more than 25% of existing medicines.", true, csrf), {
-          status: 409, headers: dashboardHeaders(),
-        });
-      }
-
-      const headers = sbHeaders(env, token);
-      const duplicateResp = await fetchWithTimeout(
-        `${base}/rest/v1/inventory_versions?idempotency_key=eq.${encodeURIComponent(idempotencyKey)}&select=id,status&limit=1`,
-        { headers }
-      );
-      if (duplicateResp && duplicateResp.ok) {
-        const duplicateRows = await duplicateResp.json();
-        if (duplicateRows[0]?.status === "published") {
-          const fresh = await fetchOwnerContext(env, token);
-          return new Response(renderDashboardHtml(fresh.pharmacy, fresh.items, fresh.versions, "This upload was already published.", false, csrf), {
-            status: 200, headers: dashboardHeaders(),
-          });
-        }
-        if (duplicateRows[0]) {
-          return new Response(renderDashboardHtml(ctx.pharmacy, ctx.items, ctx.versions, "This upload is already being processed.", true, csrf), {
-            status: 409, headers: dashboardHeaders(),
-          });
-        }
-      }
-
-      const sourceSha256 = await sha256Hex(fileBytes);
-      const nextVer = (ctx.versions[0]?.version_number || 0) + 1;
-      const vResp = await fetchWithTimeout(`${base}/rest/v1/inventory_versions`, {
-        method: "POST", headers: { ...headers, Prefer: "return=representation" },
-        body: JSON.stringify({
-          pharmacy_id: ctx.pharmacy.id, version_number: nextVer, mode: "full_replacement",
-          status: "draft", row_count: parsed.rows.length, source_file_sha256: sourceSha256,
-          idempotency_key: idempotencyKey,
-        }),
+      const idempotencyKey = String(form.get("idempotency_key") || "");
+      if (!/^[a-zA-Z0-9_-]{16,128}$/.test(idempotencyKey)) return new Response("Invalid upload key", {status:400,headers:dashboardHeaders("text/plain")});
+      const stage = await fetchWithTimeout(`${base}/rest/v1/rpc/stage_owner_inventory`, {
+        method:"POST", headers:sbHeaders(env,token), body:JSON.stringify({
+          p_rows:parsed.rows,p_source_sha256:await sha256Hex(fileBytes),p_idempotency_key:idempotencyKey
+        })
       });
-      if (!vResp || !vResp.ok) {
-        return new Response(renderDashboardHtml(ctx.pharmacy, ctx.items, ctx.versions, "Failed to create draft version.", true, csrf), {
-          status: 500, headers: dashboardHeaders(),
-        });
-      }
-      const [draft] = await vResp.json();
+      if (!stage?.ok) return new Response(renderDashboardHtml(ctx.pharmacy,ctx.items,ctx.versions,"Unable to stage inventory. Check the file or retry.",true,csrf),{status:409,headers:dashboardHeaders()});
+      const preview = await stage.json();
+      return new Response(renderDashboardHtml(ctx.pharmacy,ctx.items,ctx.versions,"Preview ready.",false,csrf,preview),{status:200,headers:dashboardHeaders()});
+    }
 
-      const iResp = await fetchWithTimeout(`${base}/rest/v1/inventory_items`, {
-        method: "POST", headers,
-        body: JSON.stringify(parsed.rows.map((row) => ({ ...row, version_id: draft.id, pharmacy_id: ctx.pharmacy.id }))),
+    if (url.pathname === "/dashboard/publish" && request.method === "POST") {
+      const token = getCookie(request,"__Host-sb_access_token");
+      const csrf = newCsrfValue(request);
+      const form = await request.formData().catch(() => null);
+      if (!token || !form || !csrfValid(request,String(form.get("csrf_token") || ""))) return new Response("Unauthorized", {status:403,headers:dashboardHeaders("text/plain")});
+      const id = String(form.get("draft_id") || "");
+      if (!/^[0-9a-f-]{36}$/i.test(id) || form.get("confirm_publish") !== "on") return new Response("Confirmation required",{status:400,headers:dashboardHeaders("text/plain")});
+      const publish = await fetchWithTimeout(`${base}/rest/v1/rpc/confirm_owner_inventory`,{
+        method:"POST",headers:sbHeaders(env,token),body:JSON.stringify({p_draft_id:id,p_confirm_deletions:form.get("confirm_mass_deletion")==="on"})
       });
-      if (!iResp || !iResp.ok) {
-        return new Response(renderDashboardHtml(ctx.pharmacy, ctx.items, ctx.versions, "Failed to stage inventory items. Live site unchanged.", true, csrf), {
-          status: 500, headers: dashboardHeaders(),
-        });
-      }
-
-      const pubResp = await fetchWithTimeout(`${base}/rest/v1/rpc/publish_inventory_version`, {
-        method: "POST", headers,
-        body: JSON.stringify({
-          p_pharmacy_id: ctx.pharmacy.id, p_target_version_id: draft.id,
-          p_expected_active_version_id: ctx.pharmacy.active_inventory_version_id,
-          p_idempotency_key: idempotencyKey,
-        }),
-      });
-      if (!pubResp || !pubResp.ok) {
-        return new Response(renderDashboardHtml(ctx.pharmacy, ctx.items, ctx.versions, "Publish conflict or error. The live site was not changed.", true, csrf), {
-          status: 409, headers: dashboardHeaders(),
-        });
-      }
-
-      const fresh = await fetchOwnerContext(env, token);
-      if (!fresh || fresh.error) {
-        return new Response("Published, but dashboard refresh failed.", { status: 200, headers: dashboardHeaders("text/plain; charset=utf-8") });
-      }
-      return new Response(renderDashboardHtml(fresh.pharmacy, fresh.items, fresh.versions, "Inventory published successfully.", false, csrf), {
-        status: 200, headers: dashboardHeaders(),
-      });
+      if (!publish?.ok) return new Response("Publication could not be confirmed. Return to the dashboard and check the active stock before retrying.",{status:409,headers:dashboardHeaders("text/plain")});
+      return new Response(null,{status:303,headers:dashboardHeaders("text/plain",{Location:"/dashboard"})});
     }
 
     // ---- Public Read-Only Pharmacy Routes ----
