@@ -367,8 +367,8 @@ async function fetchOwnerContext(env, token) {
   const base = env.SUPABASE_URL.replace(/\/$/, "");
   const headers = sbHeaders(env, token);
 
-  const roleResp = await fetch(`${base}/rest/v1/user_roles?select=role,pharmacy_id,status&limit=1`, { headers });
-  if (!roleResp.ok) return { error: `user_roles query failed (HTTP ${roleResp.status})` };
+  const roleResp = await fetchWithTimeout(`${base}/rest/v1/user_roles?select=role,pharmacy_id,status&limit=1`, { headers });
+  if (!roleResp || !roleResp.ok) return { error: `user_roles query failed (HTTP ${roleResp.status})` };
   const roles = await roleResp.json();
   const role = roles[0];
   if (!role) return { error: "No user_roles row visible for this account" };
@@ -376,29 +376,29 @@ async function fetchOwnerContext(env, token) {
     return { error: `Account role=${role.role}, status=${role.status}, pharmacy_id=${role.pharmacy_id}` };
   }
 
-  const phResp = await fetch(
+  const phResp = await fetchWithTimeout(
     `${base}/rest/v1/pharmacies?id=eq.${encodeURIComponent(role.pharmacy_id)}&select=id,slug,status,public_profile,active_inventory_version_id,active_updated_at&limit=1`,
     { headers }
   );
-  if (!phResp.ok) return { error: `pharmacies query failed (HTTP ${phResp.status})` };
+  if (!phResp || !phResp.ok) return { error: `pharmacies query failed (HTTP ${phResp.status})` };
   const pharmacies = await phResp.json();
   const pharmacy = pharmacies[0];
   if (!pharmacy) return { error: "Linked pharmacy not visible under RLS" };
 
   let items = [];
   if (pharmacy.active_inventory_version_id) {
-    const itResp = await fetch(
+    const itResp = await fetchWithTimeout(
       `${base}/rest/v1/inventory_items?version_id=eq.${encodeURIComponent(pharmacy.active_inventory_version_id)}&select=medicine_name,strength,manufacturer,quantity&order=medicine_name.asc`,
       { headers }
     );
-    if (itResp.ok) items = await itResp.json();
+    if (itResp && itResp.ok) items = await itResp.json();
   }
 
-  const vResp = await fetch(
+  const vResp = await fetchWithTimeout(
     `${base}/rest/v1/inventory_versions?pharmacy_id=eq.${encodeURIComponent(pharmacy.id)}&select=id,version_number,mode,status,row_count,published_at&order=version_number.desc&limit=10`,
     { headers }
   );
-  const versions = vResp.ok ? await vResp.json() : [];
+  const versions = vResp && vResp.ok ? await vResp.json() : [];
 
   return { pharmacy, items, versions };
 }
