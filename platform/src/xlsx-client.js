@@ -16,8 +16,8 @@ export async function readXlsx(bytes, parseXml = (s) => new DOMParser().parseFro
   const entries=new Map(),ranges=[];let pos=cdStart,total=0;
   for(let k=0;k<count;k++){
     if(pos+46>end||u32(pos)!==0x02014b50) throw Error("Invalid ZIP directory.");
-    const flags=u16(pos+8),method=u16(pos+10),compressed=u32(pos+20),raw=u32(pos+24),n=u16(pos+28),x=u16(pos+30),c=u16(pos+32),offset=u32(pos+42);
-    if(pos+46+n+x+c>end||flags&1||![0,8].includes(method)||u16(pos+34)!==0||raw>MAX_RAW||compressed>MAX||raw>Math.max(100000,compressed*250)) throw Error("Unsafe ZIP entry.");
+    const flags=u16(pos+8),method=u16(pos+10),crc=u32(pos+16),compressed=u32(pos+20),raw=u32(pos+24),n=u16(pos+28),x=u16(pos+30),c=u16(pos+32),offset=u32(pos+42);
+    if(pos+46+n+x+c>end||(flags&0x2041)||![0,8].includes(method)||u16(pos+34)!==0||raw>MAX_RAW||compressed>MAX||raw>Math.max(100000,compressed*250)) throw Error("Unsafe ZIP entry.");
     const name=decode(bytes.subarray(pos+46,pos+46+n));
     if(!name||!/^[A-Za-z0-9_.\/\[\]-]+$/.test(name)||name.startsWith("/")||name.split("/").includes("..")||entries.has(name)) throw Error("Unsafe or duplicate ZIP filename.");
     if(/vbaProject|externalLinks|embeddings|activeX|\.bin$/i.test(name)) throw Error("Macros, embedded objects and external links are not allowed.");
@@ -27,21 +27,26 @@ export async function readXlsx(bytes, parseXml = (s) => new DOMParser().parseFro
     if(ranges.some(([a,b])=>offset<b&&start+compressed>a)) throw Error("Overlapping ZIP entries.");
     ranges.push([offset,start+compressed]);total+=raw;
     if(total>MAX_RAW) throw Error("XLSX expands beyond the safe limit.");
-    entries.set(name,{method,compressed,raw,start});
+    entries.set(name,{method,compressed,raw,start,crc});
     pos+=46+n+x+c;
   }
   if(pos!==end) throw Error("Invalid ZIP directory length.");
+  function checkCrc(data, expected) {
+    let crc=0xffffffff;
+    for(const b of data){crc^=b;for(let i=0;i<8;i++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);}
+    if(((crc^0xffffffff)>>>0)!==expected)throw Error("ZIP checksum mismatch.");
+  }
   async function read(name) {
     const entry=entries.get(name);if(!entry) throw Error("Required workbook data missing.");
     const packed=bytes.subarray(entry.start,entry.start+entry.compressed);
-    if(entry.method===0){if(packed.length!==entry.raw)throw Error("ZIP length mismatch.");return decode(packed);}
+    if(entry.method===0){if(packed.length!==entry.raw)throw Error("ZIP length mismatch.");checkCrc(packed,entry.crc);return decode(packed);}
     const reader=new Blob([packed]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
     let size=0;const chunks=[];
     try{
       while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>entry.raw||size>MAX_RAW)throw Error("Excessive ZIP expansion.");chunks.push(value);}
     }finally{await reader.cancel().catch(()=>{});}
     if(size!==entry.raw)throw Error("ZIP length mismatch.");
-    const out=new Uint8Array(size);let at=0;for(const chunk of chunks){out.set(chunk,at);at+=chunk.length;}return decode(out);
+    const out=new Uint8Array(size);let at=0;for(const chunk of chunks){out.set(chunk,at);at+=chunk.length;}checkCrc(out,entry.crc);return decode(out);
   }
   function xml(source){
     if(/<!DOCTYPE|<!ENTITY/i.test(source))throw Error("XML DTDs and entities are prohibited.");
