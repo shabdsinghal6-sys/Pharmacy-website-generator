@@ -6,6 +6,8 @@
  * Uses ONLY SUPABASE_URL and SUPABASE_ANON_KEY. Never holds a service_role key.
  */
 
+import { DASHBOARD_IMPORT_JS } from "./xlsx-client.js";
+
 const PUBLIC_CSP =
   "default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const PUBLIC_JS = String.raw`(function () {
@@ -50,7 +52,7 @@ const PUBLIC_JS = String.raw`(function () {
   render();
 })();`;
 const DASH_CSP =
-  "default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+  "default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; img-src 'self' data: blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
 const MAX_FORM_BYTES = 2 * 1024 * 1024 + 65536;
 const HTML_TAG_RE = /<\s*\/?\s*(?:script|iframe|object|embed|svg|img|style|link|meta|a)\b/i;
@@ -135,9 +137,10 @@ async function fetchWithTimeout(resource, init = {}, timeoutMs = 10000) {
   }
 }
 
-function renderPublicHtml(data) {
+function renderPublicHtml(data, photoPath = "") {
   const profile = data.public_profile && typeof data.public_profile === "object" ? data.public_profile : {};
   const name = esc(profile.pharmacy_name || data.slug);
+  const photo = profile.pharmacist_photo_url === "managed" && photoPath ? `<img class="pharmacist-photo" src="${esc(photoPath)}" alt="Registered pharmacist photograph" width="112" height="112">` : "";
   const updated = esc(data.active_updated_at || "Not yet published");
   const fields = [
     ["Address", "address"], ["Drug Licence", "drug_licence_number"],
@@ -157,7 +160,7 @@ function renderPublicHtml(data) {
   return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${name} — Public Pharmacy Information</title><link rel="stylesheet" href="/public.css"></head>
-<body><main class="container"><header class="hero"><p class="eyebrow">Public pharmacy information</p><h1>${name}</h1>
+<body><main class="container"><header class="hero"><p class="eyebrow">Public pharmacy information</p><div class="profile-heading"><h1>${name}</h1>${photo}</div>
 <span class="badge">Last inventory update: ${updated}</span><div class="meta-grid">${meta || '<p class="muted">No public profile details have been published.</p>'}</div></header>
 <section class="card" aria-label="Medicine stock"><div class="toolbar"><div><h2>Medicine stock</h2><p class="muted">Latest published inventory</p></div><span id="result-count" class="badge" aria-live="polite">${inventory.length} item(s)</span></div>
 <label for="search">Search medicine, strength, or manufacturer</label><input id="search" type="search" placeholder="Start typing to filter stock" autocomplete="off">
@@ -165,7 +168,7 @@ function renderPublicHtml(data) {
 <footer>Public read-only pharmacy listing.</footer></main><script id="inventory-data" type="application/json">${safeJson}</script><script src="/public.js" defer></script></body></html>`;
 }
 
-const PUBLIC_CSS = String.raw`:root{--bg:#f4f7fb;--card:#fff;--ink:#12202e;--muted:#526274;--accent:#0f6e56;--soft:#e6f4f0;--border:#d9e2ec}
+const PUBLIC_CSS = String.raw`.profile-heading{display:flex;justify-content:space-between;align-items:center;gap:1rem}.pharmacist-photo{width:112px;height:112px;object-fit:cover;border-radius:16px;border:1px solid #d9e2ec;flex-shrink:0}@media(max-width:440px){.pharmacist-photo{width:84px;height:84px}}:root{--bg:#f4f7fb;--card:#fff;--ink:#12202e;--muted:#526274;--accent:#0f6e56;--soft:#e6f4f0;--border:#d9e2ec}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.container{max-width:1000px;margin:auto;padding:clamp(1rem,3vw,2rem)}.hero,.card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:clamp(1rem,3vw,1.5rem);box-shadow:0 8px 30px rgba(18,32,46,.05);margin-bottom:1rem}.eyebrow,.muted{color:var(--muted);font-size:.9rem}.eyebrow{text-transform:uppercase;letter-spacing:.08em;font-weight:700;margin:0}.hero h1{font-size:clamp(1.7rem,5vw,2.5rem);margin:.25rem 0 .75rem}.badge{display:inline-block;background:var(--soft);color:var(--accent);border-radius:999px;padding:.3rem .7rem;font-size:.8rem;font-weight:700}.meta-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:.8rem;margin-top:1.2rem}.meta-item{border-top:1px solid var(--border);padding-top:.6rem}.meta-label{display:block;color:var(--muted);font-size:.75rem;text-transform:uppercase;letter-spacing:.05em}.meta-value{display:block;font-weight:600;word-break:break-word}.toolbar{display:flex;align-items:end;justify-content:space-between;gap:1rem;flex-wrap:wrap}.toolbar h2{margin:0}label{display:block;font-weight:600;font-size:.85rem;margin-top:1rem}label+input{width:100%;padding:.7rem .8rem;border:1px solid var(--border);border-radius:10px;font:inherit;margin:.35rem 0 1rem}.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;min-width:560px}th,td{text-align:left;padding:.7rem .55rem;border-bottom:1px solid var(--border)}th{color:var(--muted);font-size:.75rem;text-transform:uppercase;letter-spacing:.04em}.qty{font-variant-numeric:tabular-nums;font-weight:700}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}footer{text-align:center;color:var(--muted);font-size:.8rem;padding:1rem}@media print{body{background:#fff}.toolbar,label,label+input,footer{display:none}.hero,.card{box-shadow:none;border:0;padding:.5rem 0}}`;
 
 
@@ -301,7 +304,7 @@ function renderDashboardHtml(pharmacy, items, versions, notice = "", isError = f
     .join("");
   const verRows = versions
     .map(
-      (v) => `<tr><td>v${esc(v.version_number)}</td><td>${esc(v.mode)}</td><td>${esc(v.status)}</td><td>${esc(v.row_count)}</td><td>${esc(v.published_at || "")}</td></tr>`
+      (v) => `<tr><td>v${esc(v.version_number)}</td><td>${esc(v.mode)}</td><td>${esc(v.status)}</td><td>${esc(v.row_count)}</td><td>${esc(v.published_at || "")}</td><td>${v.status === "archived" ? `<form method="POST" action="/dashboard/restore"><input type="hidden" name="csrf_token" value="${esc(csrfToken)}"><input type="hidden" name="version_id" value="${esc(v.id)}"><input type="hidden" name="expected_version_id" value="${esc(pharmacy.active_inventory_version_id || "")}"><label><input type="checkbox" name="confirm" required> Replace current stock</label><button type="submit">Restore</button></form>` : ""}</td></tr>`
     )
     .join("");
 
@@ -342,14 +345,14 @@ function renderDashboardHtml(pharmacy, items, versions, notice = "", isError = f
 
   ${preview ? `<section class="card"><h2>Review stock changes</h2><p>Nothing has been published yet. Review the changes below.</p><div class="metrics">${[["New total",preview.row_count],["Added",preview.added],["Changed",preview.changed],["Removed",preview.removed]].map(([name,value])=>`<div class="metric"><strong>${esc(value)}</strong><span>${name}</span></div>`).join("")}</div><form method="POST" action="/dashboard/publish"><input type="hidden" name="csrf_token" value="${esc(csrfToken)}"><input type="hidden" name="draft_id" value="${esc(preview.draft_id)}"><label style="display:block;margin:1rem 0"><input type="checkbox" name="confirm_publish" required> I approve this inventory replacement.</label>${preview.removed > 0 ? '<label style="display:block;margin:1rem 0"><input type="checkbox" name="confirm_mass_deletion" required> I approve removing the medicines missing from this file.</label>' : ''}<button type="submit">Publish inventory</button></form></section>` : ""}
   <div class="card">
-    <h2 style="margin-top:0;font-size:1.1rem">Upload inventory CSV</h2>
+    <h2 style="margin-top:0;font-size:1.1rem">Upload inventory</h2>
     <p style="color:#526274;font-size:.85rem">Columns: <code>medicine_name,strength,manufacturer,quantity</code> (full replacement, atomic swap).</p>
-    <form method="POST" action="/dashboard/upload" enctype="multipart/form-data">
+    <form id="inventory-upload" method="POST" action="/dashboard/upload" enctype="multipart/form-data">
       <input type="hidden" name="csrf_token" value="${esc(csrfToken)}">
       <input type="hidden" name="idempotency_key" value="${crypto.randomUUID()}">
-      <label for="csv_file">Inventory CSV</label>
+      <label for="csv_file">Inventory file (CSV or Excel)</label>
       <input id="csv_file" type="file" name="csv_file" accept=".csv" required>
-      <p>Review the changes before publishing. Excel users can export as CSV UTF-8.</p>
+      <p>Choose a CSV or single-sheet .xlsx (up to 2 MB). Use plain values, not formulas.</p><p id="import-status" role="status" aria-live="polite"></p>
       <button type="submit">Preview changes</button>
     </form>
   </div>
@@ -365,14 +368,16 @@ function renderDashboardHtml(pharmacy, items, versions, notice = "", isError = f
   <div class="card">
     <h2 style="margin-top:0;font-size:1.1rem">Recent Versions</h2>
     <div class="table-wrap"><table>
-      <thead><tr><th>Version</th><th>Mode</th><th>Status</th><th>Rows</th><th>Published</th></tr></thead>
-      <tbody>${verRows || '<tr><td colspan="5">No versions yet.</td></tr>'}</tbody>
+      <thead><tr><th>Version</th><th>Mode</th><th>Status</th><th>Rows</th><th>Published</th><th>Restore</th></tr></thead>
+      <tbody>${verRows || '<tr><td colspan="6">No versions yet.</td></tr>'}</tbody>
     </table></div>
   </div>
+<script src="/dashboard/import.js" defer></script>
 </body>
 </html>`;
 }
 
+function validUuid(id){return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);}
 function sessionCookie(token, expires) {
   return "__Host-sb_access_token="+encodeURIComponent(token)+"; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age="+Math.floor(Math.max(1,Math.min(Number(expires)||3600,3600)));
 }
@@ -416,12 +421,12 @@ async function fetchOwnerContext(env, token) {
 
   let items = [];
   if (pharmacy.active_inventory_version_id) {
-    const itResp = await fetchWithTimeout(
-      `${base}/rest/v1/inventory_items?version_id=eq.${encodeURIComponent(pharmacy.active_inventory_version_id)}&select=medicine_name,strength,manufacturer,quantity&order=medicine_name.asc`,
-      { headers }
-    );
-    if (!itResp?.ok) return { error: "Inventory temporarily unavailable." };
-    items = await itResp.json();
+    for (let offset=0;offset<5000;offset+=500) {
+      const itResp=await fetchWithTimeout(`${base}/rest/v1/inventory_items?version_id=eq.${encodeURIComponent(pharmacy.active_inventory_version_id)}&select=medicine_name,strength,manufacturer,quantity&order=medicine_name.asc,id.asc&limit=500&offset=${offset}`,{headers});
+      if(!itResp?.ok)return {error:"Inventory temporarily unavailable."};
+      const page=await itResp.json();items.push(...page);
+      if(page.length<500)break;
+    }
   }
 
   const vResp = await fetchWithTimeout(
@@ -441,6 +446,7 @@ export default {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/dashboard") && (!env.FALLBACK_HOST || url.hostname.toLowerCase() !== env.FALLBACK_HOST.toLowerCase())) return new Response("Not found",{status:404,headers:dashboardHeaders("text/plain")});
 
+    if (url.pathname === "/dashboard/import.js" && request.method === "GET") return new Response(DASHBOARD_IMPORT_JS,{headers:dashboardHeaders("application/javascript; charset=utf-8")});
     if (url.pathname === "/healthz") {
       return new Response(JSON.stringify({ ok: true }), {
         status: 200,
@@ -668,6 +674,14 @@ export default {
       return new Response(renderDashboardHtml(ctx.pharmacy,ctx.items,ctx.versions,"Preview ready.",false,csrf,preview),{status:200,headers:dashboardHeaders()});
     }
 
+    if (url.pathname === "/dashboard/restore" && request.method === "POST") {
+      const token=getCookie(request,"__Host-sb_access_token"), form=await request.formData().catch(()=>null);
+      if(!token||!form||!csrfValid(request,String(form.get("csrf_token")||"")))return new Response("Unauthorized",{status:403,headers:dashboardHeaders("text/plain")});
+      const id=String(form.get("version_id")||""),expected=String(form.get("expected_version_id")||"");
+      if(!validUuid(id)||(expected&&!validUuid(expected))||form.get("confirm")!=="on")return new Response("Confirmation required",{status:400,headers:dashboardHeaders("text/plain")});
+      const result=await fetchWithTimeout(`${base}/rest/v1/rpc/owner_restore_inventory`,{method:"POST",headers:sbHeaders(env,token),body:JSON.stringify({p_version_id:id,p_expected_version_id:expected||null})});
+      return result?.ok?new Response(null,{status:303,headers:dashboardHeaders("text/plain",{Location:"/dashboard"})}):new Response("Restore rejected. Refresh the dashboard and review the current stock.",{status:409,headers:dashboardHeaders("text/plain")});
+    }
     if (url.pathname === "/dashboard/publish" && request.method === "POST") {
       const token = getCookie(request,"__Host-sb_access_token");
       const csrf = newCsrfValue(request);
@@ -687,24 +701,20 @@ export default {
       return new Response("Method Not Allowed", { status: 405, headers: secHeaders("text/plain; charset=utf-8") });
     }
 
-    const slug = resolveSlug(url, env);
-    if (!slug) {
-      return new Response("Pharmacy not specified", { status: 404, headers: secHeaders("text/plain; charset=utf-8") });
+    const fallback=Boolean(env.FALLBACK_HOST&&url.hostname.toLowerCase()===env.FALLBACK_HOST.toLowerCase());
+    const match=/^\/p\/([a-z0-9][a-z0-9-]{0,62})(\/photo)?\/?$/.exec(url.pathname);
+    const photoRequest=fallback?Boolean(match?.[2]):url.pathname==="/photo";
+    const lookup=fallback?match?.[1]:url.hostname.toLowerCase();
+    if(!lookup||(!fallback&&url.pathname!=="/"&&url.pathname!=="/photo"))return new Response("Pharmacy not found",{status:404,headers:secHeaders("text/plain")});
+    if(photoRequest){
+      const resp=await fetchWithTimeout(`${base}/rest/v1/rpc/get_public_photo`,{method:"POST",headers:sbHeaders(env),body:JSON.stringify({p_lookup:lookup,p_is_hostname:!fallback})});
+      if(!resp?.ok)return new Response("Photo unavailable",{status:503,headers:secHeaders("text/plain")});
+      const encoded=await resp.json();
+      if(!encoded)return new Response("Photo not found",{status:404,headers:secHeaders("text/plain")});
+      const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));
+      return new Response(request.method==="HEAD"?null:bytes,{headers:secHeaders("image/jpeg",PUBLIC_CSP,{"Cache-Control":"no-store"})});
     }
-
-    let rpcResp;
-    try {
-      rpcResp = await fetchWithTimeout(`${base}/rest/v1/rpc/get_public_pharmacy`, {
-        method: "POST",
-        headers: sbHeaders(env),
-        body: JSON.stringify({ p_slug: slug }),
-      });
-    } catch (_err) {
-      return new Response("Upstream temporarily unavailable", {
-        status: 503,
-        headers: secHeaders("text/plain; charset=utf-8"),
-      });
-    }
+    const rpcResp=await fetchWithTimeout(`${base}/rest/v1/rpc/${fallback?"get_public_pharmacy":"get_public_pharmacy_by_host"}`,{method:"POST",headers:sbHeaders(env),body:JSON.stringify(fallback?{p_slug:lookup}:{p_hostname:lookup})});
 
     if (!rpcResp || !rpcResp.ok) {
       return new Response("Upstream error", { status: 503, headers: secHeaders("text/plain; charset=utf-8") });
@@ -718,10 +728,10 @@ export default {
       });
     }
 
-    return new Response(renderPublicHtml(data), {
+    return new Response(renderPublicHtml(data, fallback ? `/p/${lookup}/photo` : "/photo"), {
       status: 200,
       headers: secHeaders("text/html; charset=utf-8", PUBLIC_CSP, {
-        "Cache-Control": "public, max-age=60, stale-while-revalidate=30",
+        "Cache-Control": "no-cache",
       }),
     });
   },
