@@ -17,10 +17,17 @@ Set FALLBACK_HOST in platform/wrangler.toml to the exact trusted dashboard hostn
 
 Apply all migrations in order to a separate staging project after backup and conflict checks. Migration 0004 can fail on existing duplicate hostnames; resolve conflicts explicitly before applying. Migration 0005 revokes direct authenticated inventory INSERT and the legacy public publication RPC; use stage_owner_inventory and confirm_owner_inventory instead. Founder restore is restricted to the new AAL2-gated RPC.
 
+## Follow-up implementation
+
+- Owner selects one-sheet .xlsx directly in the browser; strict bounded conversion submits a normal CSV to the same server and database validation. No executable spreadsheet code. Direct server-side XLSX upload is not implemented.
+- Archived owner restore requires explicit confirmation and a current-version match.
+- Founder can create draft pharmacy records, link existing invited Auth users, register/disable domains and manually mark verified following actual Cloudflare ownership/TLS verification, and publish/remove normalized pharmacist photos. Photos are stored as bounded JPEG bytes in the protected database (one per pharmacy); public reads are active-status gated and no-store. Browser re-encoding strips original metadata. All founder RPCs require AAL2.
+- Account setup/recovery pages process short-lived Supabase invite/recovery fragments; authorized admin console still sends invitations and bootstraps founder TOTP. No service key in Worker.
+- Paginated owner stock, distinct verified hostname lookup, fail-closed rate bindings, public database readiness probe.
+- Added browser and backup/restore CI tests; current Action results are the source of truth.
+
 ## Remaining before production
 
-- Live Supabase/Cloudflare integration: Auth MFA factor enrollment, stage/confirm, concurrent publication, rate limits, session expiry, browser/mobile accessibility and cross-tenant checks.
-- Configure provider-side abuse/rate controls, monitoring and backup restoration drill.
-- Cloud uploads currently support UTF-8 CSV; local generator supports CSV and XLSX. Native cloud XLSX, full founder onboarding/invitations, domain management, photo storage and graphical rollback/history controls remain incomplete.
-- Verify the official UP notification and privacy requirements; do not advertise legal compliance without that verification.
-- No production deployment or main-branch merge was authorized or performed.
+- Live Supabase and Cloudflare accounts/configuration, including SMTP, initial founder MFA enrollment, invitation/recovery, verified DNS/TLS, provider rate limits/alerts and live backup restore.
+- Signed October UP circular and subsequent amendments, privacy/legal review, exact hospital price scope. Official government press release now documented. Hospital-specific prices, full incremental/manual cloud stock editing and automated email invitation/domain verification remain outside current implementation.
+- No production deployment or main-branch merge performed.

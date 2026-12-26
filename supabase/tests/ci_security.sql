@@ -61,7 +61,7 @@ END $$;
 -- Exercise the new founder onboarding, host isolation, photo and restore paths.
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claims','{"sub":"10000000-0000-0000-0000-000000000003","aal":"aal2"}',true);
-DO $
+DO $$
 DECLARE v_id uuid; v_photo text := encode(decode('ffd8ff0000000000000000000000ffd9','hex'),'base64');
 BEGIN
  v_id:=public.founder_create_pharmacy('new-rx','{"pharmacy_name":"New Rx","address":"Test","private_note":"hidden"}');
@@ -93,7 +93,7 @@ BEGIN
  PERFORM public.founder_set_pharmacy_status('20000000-0000-0000-0000-000000000001','active');
 END $;
 SELECT set_config('request.jwt.claims','{"sub":"10000000-0000-0000-0000-000000000001","aal":"aal1"}',true);
-DO $
+DO $$
 DECLARE archived uuid; active uuid;
 BEGIN
  SELECT id INTO archived FROM public.inventory_versions WHERE status='archived' LIMIT 1;

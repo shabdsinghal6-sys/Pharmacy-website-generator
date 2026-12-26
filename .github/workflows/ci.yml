@@ -122,7 +122,7 @@ jobs:
           npm run test:browser > /tmp/browser-check.txt 2>&1
           result=$?
           cat /tmp/browser-check.txt
-          python3 -c 'import json; from pathlib import Path; print("details="+json.dumps([x.strip()[:160] for x in Path("/tmp/browser-check.txt").read_text().splitlines() if any(k in x for k in ("Error","Assertion","not ok","failure","Timeout"))][:8] or ["Browser checks passed"]))' >> "$GITHUB_OUTPUT"
+          python3 -c 'import json; from pathlib import Path; print("details="+json.dumps([x.strip()[:160] for x in Path("/tmp/browser-check.txt").read_text().splitlines() if any(k in x for k in ("Error","error:","Assertion","not ok","failure","Timeout","expected:","actual:"))][:8] or ["Browser checks passed"]))' >> "$GITHUB_OUTPUT"
           exit "$result"
 
   test-diagnostics:
