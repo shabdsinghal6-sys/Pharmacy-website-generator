@@ -204,46 +204,80 @@ function renderLoginHtml(errorMsg = "", csrfToken = "") {
 }
 
 function parseCsvSafe(csvText) {
-  if (csvText.length > 2 * 1024 * 1024) {
-    return { error: "CSV exceeds 2 MB limit." };
-  }
-  const lines = csvText.replace(/^\uFEFF/, "").split(/\r?\n/).filter((l) => l.trim().length > 0);
-  if (lines.length < 2) return { error: "CSV must include a header row and at least one medicine row." };
-  if (lines.length > 5001) return { error: "CSV exceeds 5,000 row limit for direct upload." };
+  if (csvText.length > 2 * 1024 * 1024) return { error: "CSV exceeds 2 MB limit." };
+  if (csvText.includes("\u0000")) return { error: "CSV contains a binary null byte." };
 
-  const headers = lines[0].split(",").map((h) => h.trim());
-  const required = ["medicine_name", "strength", "manufacturer", "quantity"];
-  for (const r of required) {
-    if (!headers.includes(r)) return { error: `Missing required column: ${r}` };
-  }
-  const idx = Object.fromEntries(required.map((r) => [r, headers.indexOf(r)]));
   const rows = [];
+  let row = [];
+  let field = "";
+  let quoted = false;
+  for (let i = 0; i < csvText.length; i++) {
+    const ch = csvText[i];
+    if (quoted) {
+      if (ch === '"' && csvText[i + 1] === '"') { field += '"'; i++; }
+      else if (ch === '"') quoted = false;
+      else field += ch;
+    } else if (ch === '"' && field.length === 0) {
+      quoted = true;
+    } else if (ch === ",") {
+      row.push(field.trim()); field = "";
+    } else if (ch === "\n") {
+      row.push(field.trim()); field = "";
+      if (row.some((value) => value.length > 0)) rows.push(row);
+      row = [];
+    } else if (ch !== "\r") {
+      field += ch;
+    }
+  }
+  if (quoted) return { error: "CSV contains an unterminated quoted field." };
+  row.push(field.trim());
+  if (row.some((value) => value.length > 0)) rows.push(row);
+
+  if (rows.length < 2) return { error: "CSV must include a header row and at least one medicine row." };
+  if (rows.length > 5001) return { error: "CSV exceeds 5,000 row limit." };
+
+  const headers = rows[0].map((h) => h.trim());
+  const required = ["medicine_name", "strength", "manufacturer", "quantity"];
+  for (const key of required) {
+    if (!headers.includes(key)) return { error: \`Missing required column: \${key}\` };
+  }
+
+  const idx = Object.fromEntries(required.map((key) => [key, headers.indexOf(key)]));
+  const output = [];
   const seen = new Set();
+  const formulaPrefixes = ["=", "+", "-", "@", "\t", "\r"];
 
-  for (let i = 1; i < lines.length; i++) {
-    const cols = lines[i].split(",").map((c) => c.trim());
-    const medicine_name = cols[idx.medicine_name] || "";
-    const strength = cols[idx.strength] || "";
-    const manufacturer = cols[idx.manufacturer] || "";
-    const qtyRaw = cols[idx.quantity] || "";
-
-    for (const [label, val] of [["medicine_name", medicine_name], ["strength", strength], ["manufacturer", manufacturer]]) {
-      if (!val || val.length > 200) return { error: `Row ${i + 1}: invalid ${label}` };
-      if (FORMULA_PREFIXES.includes(val[0]) || HTML_TAG_RE.test(val)) {
-        return { error: `Row ${i + 1}: disallowed formula/HTML in ${label}` };
+  for (let i = 1; i < rows.length; i++) {
+    const cols = rows[i];
+    const values = {
+      medicine_name: cols[idx.medicine_name] || "",
+      strength: cols[idx.strength] || "",
+      manufacturer: cols[idx.manufacturer] || "",
+    };
+    for (const [label, value] of Object.entries(values)) {
+      if (!value || value.length > 200 || formulaPrefixes.includes(value[0]) || HTML_TAG_RE.test(value)) {
+        return { error: \`Row \${i + 1}: invalid \${label}\` };
       }
     }
-    if (!/^\d+$/.test(qtyRaw)) return { error: `Row ${i + 1}: quantity must be a non-negative integer` };
+    const qtyRaw = cols[idx.quantity] || "";
+    if (!/^\d+$/.test(qtyRaw)) return { error: \`Row \${i + 1}: quantity must be a non-negative integer\` };
     const quantity = Number(qtyRaw);
-    if (quantity < 0 || quantity > 1000000) return { error: `Row ${i + 1}: quantity out of range` };
-
-    const norm = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-    const sku_key = `${norm(medicine_name)}::${norm(strength)}::${norm(manufacturer)}`;
-    if (seen.has(sku_key)) return { error: `Row ${i + 1}: duplicate medicine (${sku_key})` };
+    if (!Number.isSafeInteger(quantity) || quantity > 1000000) {
+      return { error: \`Row \${i + 1}: quantity out of range\` };
+    }
+    const norm = (value) => value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    const sku_key = \`\${norm(values.medicine_name)}::\${norm(values.strength)}::\${norm(values.manufacturer)}\`;
+    if (seen.has(sku_key)) return { error: \`Row \${i + 1}: duplicate medicine (\${sku_key})\` };
     seen.add(sku_key);
-    rows.push({ sku_key, medicine_name, strength, manufacturer, quantity });
+    output.push({ sku_key, ...values, quantity });
   }
-  return { rows };
+  return { rows: output };
+}
+
+function sha256Hex(bytes) {
+  return crypto.subtle.digest("SHA-256", bytes).then((hash) =>
+    Array.from(new Uint8Array(hash)).map((b) => b.toString(16).padStart(2, "0")).join("")
+  );
 }
 
 function renderDashboardHtml(pharmacy, items, versions, notice = "", isError = false, csrfToken = "") {
