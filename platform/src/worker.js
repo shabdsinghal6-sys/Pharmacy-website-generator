@@ -298,6 +298,7 @@ function renderDashboardHtml(pharmacy, items, versions, notice = "", isError = f
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
   <title>Owner Dashboard — ${name}</title>
   <style>
     body{font-family:system-ui,sans-serif;max-width:960px;margin:0 auto;padding:1.25rem;background:#f6f8fb;color:#12202e}
@@ -308,6 +309,9 @@ function renderDashboardHtml(pharmacy, items, versions, notice = "", isError = f
     button.sec{background:#e9eff5;color:#12202e}
     .ok{color:#0f6e56;font-weight:600}.err{color:#b42318;font-weight:600}
     .top{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap}
+    input[type=file]{display:block;width:100%;padding:.7rem;border:1px dashed #aebdca;border-radius:10px;background:#fbfcfe}
+    button:focus-visible,input:focus-visible{outline:3px solid #9ed9ca;outline-offset:2px}
+    @media (max-width:640px){body{margin:0;padding:.75rem}.card{padding:1rem}.table-wrap{overflow-x:auto}table{min-width:620px}}
   </style>
 </head>
 <body>
