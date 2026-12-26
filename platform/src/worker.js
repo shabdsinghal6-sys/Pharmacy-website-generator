@@ -705,7 +705,9 @@ export default {
 
     return new Response(renderPublicHtml(data), {
       status: 200,
-      headers: secHeaders("text/html; charset=utf-8"),
+      headers: secHeaders("text/html; charset=utf-8", PUBLIC_CSP, {
+        "Cache-Control": "public, max-age=60, stale-while-revalidate=30",
+      }),
     });
   },
 };
