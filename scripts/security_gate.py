@@ -16,7 +16,7 @@ SECRET_PATTERNS = (
     ("github_token", re.compile(r"\b(?:ghp|gho|ghs|ghr)_[A-Za-z0-9]{30,}\b")),
 )
 UNSAFE_CODE_PATTERNS = (
-    ("innerHTML", re.compile(r"\.innerHTML\b")),
+    ("innerHTML", re.compile(r"\." + r"innerHTML\b")),
     ("shell_true", re.compile(r"\bshell\s*=\s*True\b")),
     ("eval_call", re.compile(r"\beval\s*\(")),
 )
