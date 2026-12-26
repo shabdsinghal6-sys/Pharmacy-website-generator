@@ -147,25 +147,25 @@ function renderPublicHtml(data) {
     ["Duty Hours", "pharmacist_duty_hours"],
   ];
   const meta = fields.filter(([, key]) => profile[key])
-    .map(([label, key]) => \`<div class="meta-item"><span class="meta-label">\${esc(label)}</span><span class="meta-value">\${esc(profile[key])}</span></div>\`)
+    .map(([label, key]) => `<div class="meta-item"><span class="meta-label">${esc(label)}</span><span class="meta-value">${esc(profile[key])}</span></div>`)
     .join("");
   const inventory = Array.isArray(data.inventory) ? data.inventory : [];
   const safeJson = JSON.stringify(inventory)
     .replaceAll("<", "\\u003c").replaceAll(">", "\\u003e").replaceAll("&", "\\u0026")
     .replaceAll("\u2028", "\\u2028").replaceAll("\u2029", "\\u2029");
-  return \`<!DOCTYPE html>
+  return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>\${name} — Public Pharmacy Information</title><link rel="stylesheet" href="/public.css"></head>
-<body><main class="container"><header class="hero"><p class="eyebrow">Verified public information</p><h1>\${name}</h1>
-<span class="badge">Last inventory update: \${updated}</span><div class="meta-grid">\${meta || '<p class="muted">No public profile details have been published.</p>'}</div></header>
+<title>${name} — Public Pharmacy Information</title><link rel="stylesheet" href="/public.css"></head>
+<body><main class="container"><header class="hero"><p class="eyebrow">Verified public information</p><h1>${name}</h1>
+<span class="badge">Last inventory update: ${updated}</span><div class="meta-grid">${meta || '<p class="muted">No public profile details have been published.</p>'}</div></header>
 <section class="card" aria-label="Medicine stock"><div class="toolbar"><div><h2>Medicine stock</h2><p class="muted">Latest published inventory</p></div><span id="result-count" class="badge">0 item(s)</span></div>
 <label for="search">Search medicine, strength, or manufacturer</label><input id="search" type="search" placeholder="Start typing to filter stock" autocomplete="off">
 <div class="table-wrap"><table><caption class="sr-only">Available medicine stock</caption><thead><tr><th>Medicine</th><th>Strength</th><th>Manufacturer</th><th>Quantity</th></tr></thead><tbody id="inventory-body"></tbody></table></div></section>
-<footer>Public read-only pharmacy listing.</footer></main><script id="inventory-data" type="application/json">\${safeJson}</script><script src="/public.js" defer></script></body></html>\`;
+<footer>Public read-only pharmacy listing.</footer></main><script id="inventory-data" type="application/json">${safeJson}</script><script src="/public.js" defer></script></body></html>`;
 }
 
-const PUBLIC_CSS = String.raw\`:root{--bg:#f4f7fb;--card:#fff;--ink:#12202e;--muted:#526274;--accent:#0f6e56;--soft:#e6f4f0;--border:#d9e2ec}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.container{max-width:1000px;margin:auto;padding:clamp(1rem,3vw,2rem)}.hero,.card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:clamp(1rem,3vw,1.5rem);box-shadow:0 8px 30px rgba(18,32,46,.05);margin-bottom:1rem}.eyebrow,.muted{color:var(--muted);font-size:.9rem}.eyebrow{text-transform:uppercase;letter-spacing:.08em;font-weight:700;margin:0}.hero h1{font-size:clamp(1.7rem,5vw,2.5rem);margin:.25rem 0 .75rem}.badge{display:inline-block;background:var(--soft);color:var(--accent);border-radius:999px;padding:.3rem .7rem;font-size:.8rem;font-weight:700}.meta-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:.8rem;margin-top:1.2rem}.meta-item{border-top:1px solid var(--border);padding-top:.6rem}.meta-label{display:block;color:var(--muted);font-size:.75rem;text-transform:uppercase;letter-spacing:.05em}.meta-value{display:block;font-weight:600;word-break:break-word}.toolbar{display:flex;align-items:end;justify-content:space-between;gap:1rem;flex-wrap:wrap}.toolbar h2{margin:0}label{display:block;font-weight:600;font-size:.85rem;margin-top:1rem}label+input{width:100%;padding:.7rem .8rem;border:1px solid var(--border);border-radius:10px;font:inherit;margin:.35rem 0 1rem}.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;min-width:560px}th,td{text-align:left;padding:.7rem .55rem;border-bottom:1px solid var(--border)}th{color:var(--muted);font-size:.75rem;text-transform:uppercase;letter-spacing:.04em}.qty{font-variant-numeric:tabular-nums;font-weight:700}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}footer{text-align:center;color:var(--muted);font-size:.8rem;padding:1rem}@media print{body{background:#fff}.toolbar,label,label+input,footer{display:none}.hero,.card{box-shadow:none;border:0;padding:.5rem 0}}\`;
+const PUBLIC_CSS = String.raw`:root{--bg:#f4f7fb;--card:#fff;--ink:#12202e;--muted:#526274;--accent:#0f6e56;--soft:#e6f4f0;--border:#d9e2ec}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.container{max-width:1000px;margin:auto;padding:clamp(1rem,3vw,2rem)}.hero,.card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:clamp(1rem,3vw,1.5rem);box-shadow:0 8px 30px rgba(18,32,46,.05);margin-bottom:1rem}.eyebrow,.muted{color:var(--muted);font-size:.9rem}.eyebrow{text-transform:uppercase;letter-spacing:.08em;font-weight:700;margin:0}.hero h1{font-size:clamp(1.7rem,5vw,2.5rem);margin:.25rem 0 .75rem}.badge{display:inline-block;background:var(--soft);color:var(--accent);border-radius:999px;padding:.3rem .7rem;font-size:.8rem;font-weight:700}.meta-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:.8rem;margin-top:1.2rem}.meta-item{border-top:1px solid var(--border);padding-top:.6rem}.meta-label{display:block;color:var(--muted);font-size:.75rem;text-transform:uppercase;letter-spacing:.05em}.meta-value{display:block;font-weight:600;word-break:break-word}.toolbar{display:flex;align-items:end;justify-content:space-between;gap:1rem;flex-wrap:wrap}.toolbar h2{margin:0}label{display:block;font-weight:600;font-size:.85rem;margin-top:1rem}label+input{width:100%;padding:.7rem .8rem;border:1px solid var(--border);border-radius:10px;font:inherit;margin:.35rem 0 1rem}.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;min-width:560px}th,td{text-align:left;padding:.7rem .55rem;border-bottom:1px solid var(--border)}th{color:var(--muted);font-size:.75rem;text-transform:uppercase;letter-spacing:.04em}.qty{font-variant-numeric:tabular-nums;font-weight:700}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}footer{text-align:center;color:var(--muted);font-size:.8rem;padding:1rem}@media print{body{background:#fff}.toolbar,label,label+input,footer{display:none}.hero,.card{box-shadow:none;border:0;padding:.5rem 0}}`;
 
 
 function renderLoginHtml(errorMsg = "", csrfToken = "") {
@@ -239,7 +239,7 @@ function parseCsvSafe(csvText) {
   const headers = rows[0].map((h) => h.trim());
   const required = ["medicine_name", "strength", "manufacturer", "quantity"];
   for (const key of required) {
-    if (!headers.includes(key)) return { error: \`Missing required column: \${key}\` };
+    if (!headers.includes(key)) return { error: `Missing required column: ${key}` };
   }
 
   const idx = Object.fromEntries(required.map((key) => [key, headers.indexOf(key)]));
@@ -256,18 +256,18 @@ function parseCsvSafe(csvText) {
     };
     for (const [label, value] of Object.entries(values)) {
       if (!value || value.length > 200 || formulaPrefixes.includes(value[0]) || HTML_TAG_RE.test(value)) {
-        return { error: \`Row \${i + 1}: invalid \${label}\` };
+        return { error: `Row ${i + 1}: invalid ${label}` };
       }
     }
     const qtyRaw = cols[idx.quantity] || "";
-    if (!/^\d+$/.test(qtyRaw)) return { error: \`Row \${i + 1}: quantity must be a non-negative integer\` };
+    if (!/^\d+$/.test(qtyRaw)) return { error: `Row ${i + 1}: quantity must be a non-negative integer` };
     const quantity = Number(qtyRaw);
     if (!Number.isSafeInteger(quantity) || quantity > 1000000) {
-      return { error: \`Row \${i + 1}: quantity out of range\` };
+      return { error: `Row ${i + 1}: quantity out of range` };
     }
     const norm = (value) => value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-    const sku_key = \`\${norm(values.medicine_name)}::\${norm(values.strength)}::\${norm(values.manufacturer)}\`;
-    if (seen.has(sku_key)) return { error: \`Row \${i + 1}: duplicate medicine (\${sku_key})\` };
+    const sku_key = `${norm(values.medicine_name)}::${norm(values.strength)}::${norm(values.manufacturer)}`;
+    if (seen.has(sku_key)) return { error: `Row ${i + 1}: duplicate medicine (${sku_key})` };
     seen.add(sku_key);
     output.push({ sku_key, ...values, quantity });
   }
