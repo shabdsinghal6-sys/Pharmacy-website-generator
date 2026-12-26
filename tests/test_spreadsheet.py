@@ -27,10 +27,10 @@ def make_xlsx(files: dict[str, bytes]) -> bytes:
 class TestSpreadsheetSecurityAndDiff(unittest.TestCase):
     def test_valid_csv_and_column_mapping(self) -> None:
         raw = (
-            "Item,Dose,Company,Qty\n"
-            "Paracetamol,500mg,Acme Pharma,120\n"
-            "Cetirizine,10mg,Beta Labs,0\n"
-        ).encode()
+            b"Item,Dose,Company,Qty\n"
+            b"Paracetamol,500mg,Acme Pharma,120\n"
+            b"Cetirizine,10mg,Beta Labs,0\n"
+        )
         res = parse_and_validate_inventory(
             filename="stock.csv",
             data=raw,
@@ -53,12 +53,12 @@ class TestSpreadsheetSecurityAndDiff(unittest.TestCase):
 
     def test_csv_formula_and_xss_and_negative_qty_flagged(self) -> None:
         raw = (
-            "medicine_name,strength,manufacturer,quantity\n"
-            "=CMD|' /C calc'!A0,500mg,Acme,10\n"
-            "<script>alert(1)</script>,10mg,Beta,5\n"
-            "Aspirin,75mg,Gamma,-3\n"
-            "Ibuprofen,400mg,Delta,12.5\n"
-        ).encode()
+            b"medicine_name,strength,manufacturer,quantity\n"
+            b"=CMD|' /C calc'!A0,500mg,Acme,10\n"
+            b"<script>alert(1)</script>,10mg,Beta,5\n"
+            b"Aspirin,75mg,Gamma,-3\n"
+            b"Ibuprofen,400mg,Delta,12.5\n"
+        )
         res = parse_and_validate_inventory(filename="bad.csv", data=raw)
         self.assertFalse(res.is_valid)
         self.assertEqual(len(res.rows), 0)
@@ -68,10 +68,10 @@ class TestSpreadsheetSecurityAndDiff(unittest.TestCase):
 
     def test_duplicate_medicine_keys_detected(self) -> None:
         raw = (
-            "medicine_name,strength,manufacturer,quantity\n"
-            "Paracetamol,500mg,Acme,10\n"
-            " paracetamol ,500MG,ACME,20\n"
-        ).encode()
+            b"medicine_name,strength,manufacturer,quantity\n"
+            b"Paracetamol,500mg,Acme,10\n"
+            b" paracetamol ,500MG,ACME,20\n"
+        )
         res = parse_and_validate_inventory(filename="dup.csv", data=raw)
         self.assertFalse(res.is_valid)
         self.assertEqual(len(res.duplicates), 1)
@@ -84,32 +84,32 @@ class TestSpreadsheetSecurityAndDiff(unittest.TestCase):
 
     def test_valid_xlsx_parsing(self) -> None:
         sheet_xml = (
-            '<?xml version="1.0" encoding="UTF-8"?>'
-            '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-            "<sheetData>"
-            '<row r="1">'
-            '<c r="A1" t="s"><v>0</v></c>'
-            '<c r="B1" t="s"><v>1</v></c>'
-            '<c r="C1" t="s"><v>2</v></c>'
-            '<c r="D1" t="s"><v>3</v></c>'
-            "</row>"
-            '<row r="2">'
-            '<c r="A2" t="inlineStr"><is><t>Amoxicillin</t></is></c>'
-            '<c r="B2" t="inlineStr"><is><t>250mg</t></is></c>'
-            '<c r="C2" t="inlineStr"><is><t>HealCorp</t></is></c>'
-            '<c r="D2"><v>42</v></c>'
-            "</row>"
-            "</sheetData></worksheet>"
-        ).encode()
+            b'<?xml version="1.0" encoding="UTF-8"?>'
+            b'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            b"<sheetData>"
+            b'<row r="1">'
+            b'<c r="A1" t="s"><v>0</v></c>'
+            b'<c r="B1" t="s"><v>1</v></c>'
+            b'<c r="C1" t="s"><v>2</v></c>'
+            b'<c r="D1" t="s"><v>3</v></c>'
+            b"</row>"
+            b'<row r="2">'
+            b'<c r="A2" t="inlineStr"><is><t>Amoxicillin</t></is></c>'
+            b'<c r="B2" t="inlineStr"><is><t>250mg</t></is></c>'
+            b'<c r="C2" t="inlineStr"><is><t>HealCorp</t></is></c>'
+            b'<c r="D2"><v>42</v></c>'
+            b"</row>"
+            b"</sheetData></worksheet>"
+        )
         shared_xml = (
-            '<?xml version="1.0" encoding="UTF-8"?>'
-            '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-            "<si><t>medicine_name</t></si>"
-            "<si><t>strength</t></si>"
-            "<si><t>manufacturer</t></si>"
-            "<si><t>quantity</t></si>"
-            "</sst>"
-        ).encode()
+            b'<?xml version="1.0" encoding="UTF-8"?>'
+            b'<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            b"<si><t>medicine_name</t></si>"
+            b"<si><t>strength</t></si>"
+            b"<si><t>manufacturer</t></si>"
+            b"<si><t>quantity</t></si>"
+            b"</sst>"
+        )
         data = make_xlsx(
             {
                 "xl/sharedStrings.xml": shared_xml,
