@@ -212,32 +212,42 @@ function parseCsvSafe(csvText) {
   let row = [];
   let field = "";
   let quoted = false;
+  let closedQuote = false;
+  const finishField = () => { row.push(field.trim()); field = ""; closedQuote = false; };
+  const finishRow = () => {
+    finishField();
+    if (row.some(value => value.length)) rows.push(row);
+    row = [];
+  };
   for (let i = 0; i < csvText.length; i++) {
     const ch = csvText[i];
     if (quoted) {
-      if (ch === '"' && csvText[i + 1] === '"') { field += '"'; i++; }
-      else if (ch === '"') quoted = false;
+      if (ch === '"' && csvText[i+1] === '"') { field += '"'; i++; }
+      else if (ch === '"') { quoted = false; closedQuote = true; }
       else field += ch;
-    } else if (ch === '"' && field.length === 0) {
-      quoted = true;
     } else if (ch === ",") {
-      row.push(field.trim()); field = "";
-    } else if (ch === "\n") {
-      row.push(field.trim()); field = "";
-      if (row.some((value) => value.length > 0)) rows.push(row);
-      row = [];
-    } else if (ch !== "\r") {
+      finishField();
+    } else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && csvText[i+1] === "\n") i++;
+      finishRow();
+      if (rows.length > 5001) return { error: "CSV exceeds 5,000 row limit." };
+    } else if (closedQuote) {
+      return { error: "Unexpected text after a quoted field." };
+    } else if (ch === '"') {
+      if (field.length) return { error: "Unexpected quote in an unquoted field." };
+      quoted = true;
+    } else {
       field += ch;
     }
   }
   if (quoted) return { error: "CSV contains an unterminated quoted field." };
-  row.push(field.trim());
-  if (row.some((value) => value.length > 0)) rows.push(row);
+  finishRow();
 
   if (rows.length < 2) return { error: "CSV must include a header row and at least one medicine row." };
   if (rows.length > 5001) return { error: "CSV exceeds 5,000 row limit." };
 
   const headers = rows[0].map((h) => h.trim());
+  if (new Set(headers).size !== headers.length) return {error:"Duplicate column names."};
   const required = ["medicine_name", "strength", "manufacturer", "quantity"];
   for (const key of required) {
     if (!headers.includes(key)) return { error: `Missing required column: ${key}` };
@@ -250,13 +260,14 @@ function parseCsvSafe(csvText) {
 
   for (let i = 1; i < rows.length; i++) {
     const cols = rows[i];
+    if (cols.length !== headers.length) return {error:`Row ${i+1}: column count does not match header.`};
     const values = {
       medicine_name: cols[idx.medicine_name] || "",
       strength: cols[idx.strength] || "",
       manufacturer: cols[idx.manufacturer] || "",
     };
     for (const [label, value] of Object.entries(values)) {
-      if (!value || value.length > 200 || formulaPrefixes.includes(value[0]) || HTML_TAG_RE.test(value)) {
+      if (!value || value.length > 200 || formulaPrefixes.includes(value[0]) || HTML_TAG_RE.test(value) || /[<>\x00-\x1f\x7f]/.test(value)) {
         return { error: `Row ${i + 1}: invalid ${label}` };
       }
     }
@@ -266,7 +277,7 @@ function parseCsvSafe(csvText) {
     if (!Number.isSafeInteger(quantity) || quantity > 1000000) {
       return { error: `Row ${i + 1}: quantity out of range` };
     }
-    const norm = (value) => value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    const norm = (value) => value.toLowerCase().replace(/\s+/g, " ");
     const sku_key = `${norm(values.medicine_name)}::${norm(values.strength)}::${norm(values.manufacturer)}`;
     if (seen.has(sku_key)) return { error: `Row ${i + 1}: duplicate medicine (${sku_key})` };
     seen.add(sku_key);
@@ -422,6 +433,8 @@ async function fetchOwnerContext(env, token) {
 
   return { pharmacy, items, versions };
 }
+
+export { parseCsvSafe, renderPublicHtml };
 
 export default {
   async fetch(request, env) {
