@@ -13,6 +13,7 @@ jobs:
   python:
     outputs:
       lint: ${{ steps.lint.outputs.findings }}
+      security: ${{ steps.security.outputs.findings }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -35,8 +36,15 @@ jobs:
           python -c 'import json; from pathlib import Path; print("findings="+json.dumps([s[:160] for s in Path("/tmp/ruff-findings.txt").read_text().splitlines()[:20]] or ["clean"]))' >> "$GITHUB_OUTPUT"
           exit "$result"
       - name: Security gate
+        id: security
         if: always()
-        run: python scripts/security_gate.py
+        run: |
+          set +e
+          python scripts/security_gate.py > /tmp/security-findings.txt 2>&1
+          result=$?
+          cat /tmp/security-findings.txt
+          python -c 'import json; from pathlib import Path; print("findings="+json.dumps([s[:160] for s in Path("/tmp/security-findings.txt").read_text().splitlines() if s.startswith(" - ") or "GATE PASSED" in s] or ["see logs"]))' >> "$GITHUB_OUTPUT"
+          exit "$result"
 
   worker:
     runs-on: ubuntu-latest
@@ -58,6 +66,17 @@ jobs:
       matrix:
         finding: ${{ fromJSON(needs.python.outputs.lint) }}
     name: "Lint: ${{ matrix.finding }}"
+    runs-on: ubuntu-latest
+    steps:
+      - run: "true"
+
+  security-diagnostics:
+    needs: python
+    if: ${{ always() && needs.python.outputs.security != '' }}
+    strategy:
+      matrix:
+        finding: ${{ fromJSON(needs.python.outputs.security) }}
+    name: "Security: ${{ matrix.finding }}"
     runs-on: ubuntu-latest
     steps:
       - run: "true"
