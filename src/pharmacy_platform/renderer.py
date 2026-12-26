@@ -65,19 +65,21 @@ PUBLIC_CSS = """:root {
 body {
   margin: 0;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  background: var(--bg);
+  background: linear-gradient(180deg, #e8f2ef 0, var(--bg) 380px);
   color: var(--ink);
   line-height: 1.5;
 }
-.container { max-width: 960px; margin: 0 auto; padding: 1.25rem; }
+.container { max-width: 1080px; margin: 0 auto; padding: clamp(1rem, 4vw, 2.5rem); }
 header.hero {
   background: var(--card);
   border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 1.25rem;
+  border-radius: 20px;
+  border-top: 5px solid var(--accent);
+  padding: clamp(1.25rem, 4vw, 2rem);
+  box-shadow: 0 16px 44px #12202e0b;
   margin-bottom: 1rem;
 }
-header.hero h1 { margin: 0 0 0.35rem; font-size: 1.65rem; }
+header.hero h1 { margin: 0 0 0.35rem; font-size: clamp(1.75rem, 4vw, 2.7rem); letter-spacing: -.035em; }
 .hero-top { display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; align-items: flex-start; }
 .badge {
   display: inline-block;
@@ -110,8 +112,9 @@ header.hero h1 { margin: 0 0 0.35rem; font-size: 1.65rem; }
 .card {
   background: var(--card);
   border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 1rem;
+  border-radius: 20px;
+  padding: clamp(1rem, 3vw, 1.75rem);
+  box-shadow: 0 12px 34px #12202e09;
 }
 .toolbar {
   display: flex;
@@ -123,16 +126,22 @@ header.hero h1 { margin: 0 0 0.35rem; font-size: 1.65rem; }
 }
 #search {
   width: 100%;
-  max-width: 340px;
-  padding: 0.55rem 0.75rem;
+  max-width: 100%;
+  padding: 0.8rem 1rem;
   border: 1px solid var(--border);
   border-radius: 8px;
   font-size: 0.95rem;
 }
 .table-wrap { overflow-x: auto; }
-table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
-th, td { text-align: left; padding: 0.6rem 0.5rem; border-bottom: 1px solid var(--border); }
+table { min-width: 540px; width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+th, td { text-align: left; padding: 0.85rem 0.65rem; border-bottom: 1px solid var(--border); }
 th { font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; }
+tbody tr:nth-child(even) { background: #f8faf9; }
+#search:focus-visible { outline: 3px solid #70b8a2; outline-offset: 2px; }
+.toolbar h2 { margin: 0; font-size:1.25rem; }
+.search-label { display:block; font-size:.85rem; font-weight:600; margin-bottom:.35rem; }
+.search-field { flex:1 1 100%; }
+.sr-only { position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap; }
 td.qty { font-variant-numeric: tabular-nums; font-weight: 600; }
 .empty { color: var(--muted); padding: 1rem 0; text-align: center; }
 footer {
@@ -282,6 +291,14 @@ def render_pharmacy_site(
         for r in sorted(inventory, key=lambda x: (x.medicine_name.lower(), x.strength.lower(), x.manufacturer.lower()))
     ]
     safe_json = _safe_json_for_script(inv_payload)
+    stock_rows = "".join(
+        "<tr>" + "".join(
+            '<td class="qty">' + html.escape(str(item[key])) + "</td>"
+            if key == "quantity" else "<td>" + html.escape(str(item[key])) + "</td>"
+            for key in ("medicine_name", "strength", "manufacturer", "quantity")
+        ) + "</tr>"
+        for item in inv_payload
+    ) or '<tr><td colspan="4">No inventory published yet.</td></tr>'
 
     index_html = f"""<!DOCTYPE html>
 <html lang="en">
@@ -309,11 +326,14 @@ def render_pharmacy_site(
 
     <section class="card" aria-label="Medicine Stock">
       <div class="toolbar">
-        <input id="search" type="search" placeholder="Search medicine, strength, or manufacturer" autocomplete="off">
-        <span id="result-count" class="badge">0 item(s)</span>
+        <h2>Medicine stock</h2>
+        <span id="result-count" class="badge" aria-live="polite">{len(inv_payload)} item(s)</span>
+        <div class="search-field"><label class="search-label" for="search">Search medicine, strength, or manufacturer</label>
+        <input id="search" type="search" placeholder="e.g. Paracetamol" autocomplete="off"></div>
       </div>
       <div class="table-wrap">
         <table>
+          <caption class="sr-only">Published medicine stock</caption>
           <thead>
             <tr>
               <th>Medicine</th>
@@ -322,7 +342,7 @@ def render_pharmacy_site(
               <th>Qty</th>
             </tr>
           </thead>
-          <tbody id="inventory-body"></tbody>
+          <tbody id="inventory-body">{stock_rows}</tbody>
         </table>
       </div>
     </section>
