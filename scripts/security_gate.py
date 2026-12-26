@@ -34,7 +34,7 @@ def main() -> int:
     )
     paths: list[Path] = []
     if tracked_files.returncode == 0:
-        for raw_path in tracked_files.stdout.split(b"\\0"):
+        for raw_path in tracked_files.stdout.split(b"\0"):
             if raw_path:
                 candidate = ROOT / raw_path.decode("utf-8")
                 if candidate.is_file() and candidate.suffix.lower() in {".py", ".js", ".ts", ".sql", ".toml", ".yml", ".yaml"}:
