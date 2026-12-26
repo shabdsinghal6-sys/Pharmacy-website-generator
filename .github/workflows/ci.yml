@@ -11,6 +11,8 @@ permissions:
 
 jobs:
   python:
+    outputs:
+      lint: ${{ steps.lint.outputs.findings }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -24,8 +26,16 @@ jobs:
           PYTHONPATH: src
         run: python -m unittest discover -s tests -v
       - name: Ruff
-        run: ruff check src tests scripts
+        id: lint
+        run: |
+          set +e
+          ruff check src tests scripts --output-format concise > /tmp/ruff-findings.txt
+          result=$?
+          cat /tmp/ruff-findings.txt
+          python -c 'import json; from pathlib import Path; print("findings="+json.dumps([s[:160] for s in Path("/tmp/ruff-findings.txt").read_text().splitlines()[:20]] or ["clean"]))' >> "$GITHUB_OUTPUT"
+          exit "$result"
       - name: Security gate
+        if: always()
         run: python scripts/security_gate.py
 
   worker:
@@ -40,3 +50,14 @@ jobs:
       - name: Scan Worker for accidental secrets
         run: |
           ! grep -RInE '-----BEGIN .*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|(ghp|gho|ghs|ghr)_[A-Za-z0-9]{30,}' platform
+
+  lint-diagnostics:
+    needs: python
+    if: ${{ always() && needs.python.outputs.lint != '' }}
+    strategy:
+      matrix:
+        finding: ${{ fromJSON(needs.python.outputs.lint) }}
+    name: "Lint: ${{ matrix.finding }}"
+    runs-on: ubuntu-latest
+    steps:
+      - run: "true"
