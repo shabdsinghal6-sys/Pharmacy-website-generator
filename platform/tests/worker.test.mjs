@@ -58,3 +58,26 @@ test("publish requires confirmation and delegates to database RPC",async()=>{
     assert.equal(called,1);
   }finally{globalThis.fetch=original;}
 });
+
+test("dashboard rate protection fails closed and returns 429 on limit",async()=>{
+  const request=()=>new Request("https://portal.example/dashboard/login",{method:"POST",headers:{origin:"https://portal.example","CF-Connecting-IP":"192.0.2.10"},body:"test"});
+  const absent=await worker.fetch(request(),{...env,REQUIRE_RATE_LIMITS:"true"});
+  assert.equal(absent.status,503);
+  let key;
+  const limited=await worker.fetch(request(),{...env,AUTH_RATE:{limit:async args=>{key=args.key;return {success:false};}}});
+  assert.equal(limited.status,429);
+  assert.equal(key,"192.0.2.10");
+});
+test("custom domains use hostname RPC, fallback uses slug RPC",async()=>{
+  const old=globalThis.fetch,paths=[];
+  globalThis.fetch=async(url,options)=>{paths.push([String(url),JSON.parse(options.body)]);return Response.json({slug:"demo",public_profile:{pharmacy_name:"Demo"},inventory:[]});};
+  try{
+    assert.equal((await worker.fetch(new Request("https://portal.example/p/demo"),env)).status,200);
+    assert.equal((await worker.fetch(new Request("https://demo.example/"),env)).status,200);
+    assert.equal((await worker.fetch(new Request("https://demo.example/p/other"),env)).status,404);
+    assert.match(paths[0][0],/get_public_pharmacy$/);
+    assert.equal(paths[0][1].p_slug,"demo");
+    assert.match(paths[1][0],/get_public_pharmacy_by_host$/);
+    assert.equal(paths[1][1].p_hostname,"demo.example");
+  }finally{globalThis.fetch=old;}
+});
