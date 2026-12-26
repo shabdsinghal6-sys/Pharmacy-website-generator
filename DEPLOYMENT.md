@@ -4,14 +4,14 @@ Do not run this procedure against production. First provision a separate Supabas
 
 ## 1. Database
 
-Use the Supabase SQL Editor or trusted CLI connection. Apply **all** files in supabase/migrations in numeric order, from 0001 through 0007. Back up first. Resolve duplicate hostnames explicitly before 0004. Never run supabase/tests/ci_bootstrap.sql or ci_security.sql on a live project; they are disposable PostgreSQL CI fixtures only.
+Use the Supabase SQL Editor or trusted CLI connection. Apply **all** files in supabase/migrations in numeric order, from 0001 through 0008. Back up first. Resolve duplicate hostnames explicitly before 0004. Never run supabase/tests/ci_bootstrap.sql or ci_security.sql on a live project; they are disposable PostgreSQL CI fixtures only.
 
 Verify RLS, public field allowlist, owner isolation, owner preview/confirm/restore and MFA-gated founder functions. Public photos are bounded to one small JPEG per pharmacy, stored in the protected database, not external image URLs. Assess database growth and retention before scaling.
 
 ## 2. Auth setup
 
 - Configure the trusted HTTPS dashboard hostname as Supabase Site URL; allow exactly https://YOUR-HOST/dashboard/setup for invitation and recovery redirects. The password setup UI expects Supabase's implicit-flow redirect fragment (type invite or recovery), not arbitrary query tokens.
-- Disable public self-signup unless required by a verified onboarding design; invite owners from Supabase Authentication > Users. Link the resulting user UUID to exactly one pharmacy in founder workspace. Do not overwrite an existing role.
+- Disable public self-signup unless required by a verified onboarding design; invite owners from Supabase Authentication > Users. Link the resulting user UUID to exactly one pharmacy in founder workspace. The owner can prepare and publish stock privately while the pharmacy is draft; review the profile, photo, licence and stock before manually activating it. Do not overwrite an existing role.
 - Bootstrap the founder user and founder role through authorized admin tooling; enroll and verify TOTP in a trusted setup flow before using founder UI. No service-role/secret key belongs in the Worker or browser.
 - Confirm invite arrives, email redirect works, password setup succeeds only for an active assigned account, and recovery response does not reveal account existence. Test owner and founder MFA separately; provider-side controls remain authoritative.
 

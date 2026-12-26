@@ -65,6 +65,8 @@ DO $$
 DECLARE v_id uuid; v_photo text := encode(decode('ffd8ff0000000000000000000000ffd9','hex'),'base64');
 BEGIN
  v_id:=public.founder_create_pharmacy('new-rx','{"pharmacy_name":"New Rx","address":"Test","private_note":"hidden"}');
+ PERFORM public.founder_update_profile(v_id,'{"pharmacy_name":"New Pharmacy"}');
+ IF (SELECT public_profile->>'pharmacy_name' FROM public.pharmacies WHERE id=v_id) IS DISTINCT FROM 'New Pharmacy' THEN RAISE EXCEPTION 'profile update failed'; END IF;
  IF (SELECT public_profile ? 'private_note' FROM public.pharmacies WHERE id=v_id) THEN RAISE EXCEPTION 'private field saved'; END IF;
  BEGIN
   PERFORM public.founder_link_owner(v_id,'10000000-0000-0000-0000-000000000001');
@@ -75,7 +77,7 @@ BEGIN
  PERFORM public.founder_set_pharmacy_status(v_id,'active');
  IF public.get_public_pharmacy_by_host('new.example') IS NOT NULL THEN RAISE EXCEPTION 'unverified domain visible'; END IF;
  PERFORM public.founder_set_domain(v_id,'new.example',true);
- IF public.get_public_pharmacy_by_host('new.example')->>'slug'<>'new-rx' THEN RAISE EXCEPTION 'verified domain missing'; END IF;
+ IF (public.get_public_pharmacy_by_host('new.example')->>'slug') IS DISTINCT FROM 'new-rx' THEN RAISE EXCEPTION 'verified domain missing'; END IF;
  BEGIN
   PERFORM public.founder_set_domain('20000000-0000-0000-0000-000000000002','new.example',true);
   RAISE EXCEPTION 'domain reassigned';
@@ -99,11 +101,22 @@ BEGIN
  SELECT id INTO archived FROM public.inventory_versions WHERE status='archived' LIMIT 1;
  SELECT active_inventory_version_id INTO active FROM public.pharmacies WHERE slug='alpha-rx';
  PERFORM public.owner_restore_inventory(archived,active);
- IF public.get_public_pharmacy('alpha-rx')->'inventory'->0->>'medicine_name'<>'A' THEN RAISE EXCEPTION 'owner rollback failed'; END IF;
+ IF (public.get_public_pharmacy('alpha-rx')->'inventory'->0->>'medicine_name') IS DISTINCT FROM 'A' THEN RAISE EXCEPTION 'owner rollback failed'; END IF;
  BEGIN
   PERFORM public.founder_create_pharmacy('bad-rx','{"pharmacy_name":"Bad","address":"Test"}');
   RAISE EXCEPTION 'owner founder privilege';
  EXCEPTION WHEN insufficient_privilege THEN NULL;
  END;
+END $$;
+RESET ROLE;
+UPDATE public.pharmacies SET status='draft' WHERE slug='alpha-rx';
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claims','{"sub":"10000000-0000-0000-0000-000000000001","aal":"aal1"}',true);
+DO $$
+DECLARE v jsonb;
+BEGIN
+ v:=public.stage_owner_inventory('[{"medicine_name":"Draft","strength":"1mg","manufacturer":"B","quantity":1}]',repeat('c',64),'draft-test-key-0003');
+ PERFORM public.confirm_owner_inventory((v->>'draft_id')::uuid,true);
+ IF public.get_public_pharmacy('alpha-rx') IS NOT NULL THEN RAISE EXCEPTION 'private draft became public'; END IF;
 END $$;
 ROLLBACK;

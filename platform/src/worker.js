@@ -336,7 +336,7 @@ function renderDashboardHtml(pharmacy, items, versions, notice = "", isError = f
     <div>
       <h1 style="margin:0;font-size:1.4rem">${name}</h1>
       <p style="margin:.25rem 0 0;color:#526274;font-size:.86rem">
-        Public page: <a href="/p/${esc(pharmacy.slug)}">/p/${esc(pharmacy.slug)}</a> ·
+        ${pharmacy.status === "draft" ? "Private draft — stock is not public yet." : `<a href="/p/${esc(pharmacy.slug)}">Public page</a>`} ·
         Last updated: ${esc(pharmacy.active_updated_at || "Never")}
       </p>
     </div>
@@ -422,7 +422,7 @@ function founderListing(pharmacies,csrf){
   const hidden=`<input type="hidden" name="csrf_token" value="${esc(csrf)}">`;
   const select=`<label>Pharmacy <select name="pharmacy_id" required><option value="">Choose pharmacy</option>${pharmacies.map(p=>`<option value="${esc(p.id)}">${esc(p.public_profile?.pharmacy_name||p.slug)}</option>`).join("")}</select></label>`;
   const create=`<div class="panel"><h2>Register pharmacy</h2><form method="POST" action="/dashboard/founder/create" class="intake">${hidden}<label>URL slug<input name="slug" required pattern="[a-z0-9][a-z0-9-]{1,61}[a-z0-9]" placeholder="sunrise-medical"></label>${PROFILE_FIELDS.map(([key,label])=>`<label>${label}<input name="${key}" maxlength="300" ${["pharmacy_name","address"].includes(key)?"required":""} ${key.startsWith("licence_valid_")?'type="date"':""}></label>`).join("")}<button type="submit">Create draft pharmacy</button></form></div>`;
-  const management=`<div class="panel"><h2>Link invited owner</h2><p>Invite the owner through Supabase Authentication first, then enter their account UUID. Existing roles are never overwritten.</p><form method="POST" action="/dashboard/founder/link-owner" class="intake">${hidden}${select}<label>Invited user UUID<input name="user_id" required></label><button>Link owner</button></form></div>
+  const management=`<div class="panel"><h2>Correct public profile</h2><p>Enter only fields to change. Review the public details before activating a draft.</p><form method="POST" action="/dashboard/founder/profile" class="intake">${hidden}${select}${PROFILE_FIELDS.map(([key,label])=>`<label>${label}<input name="${key}" maxlength="300"></label>`).join("")}<button>Save profile changes</button></form></div><div class="panel"><h2>Link invited owner</h2><p>Invite the owner through Supabase Authentication first, then enter their account UUID. Existing roles are never overwritten.</p><form method="POST" action="/dashboard/founder/link-owner" class="intake">${hidden}${select}<label>Invited user UUID<input name="user_id" required></label><button>Link owner</button></form></div>
 <div class="panel"><h2>Custom domain</h2><p>Set verified only after Cloudflare confirms domain ownership and valid HTTPS. Pending hostnames are not publicly routed.</p><form method="POST" action="/dashboard/founder/domain" class="intake">${hidden}${select}<label>Hostname<input name="hostname" placeholder="pharmacy.example.com" required></label><label>Domain status<select name="verified"><option value="false">Pending / disable</option><option value="true">Verified in Cloudflare</option></select></label><label><input type="checkbox" name="confirm" required> I confirm this mapping and its status.</label><button>Save mapping</button></form></div>
 <div class="panel"><h2>Pharmacist photograph</h2><p>Only publish the authorized pharmacist photograph. The image is converted to a small JPEG without original metadata.</p><form id="photo-form" method="POST" action="/dashboard/founder/photo" enctype="multipart/form-data" class="intake">${hidden}${select}<label>Photo<input id="photo_file" name="photo_file" type="file" accept="image/jpeg,image/png,image/webp" required></label><label><input type="checkbox" name="confirm" required> I confirm publication is authorized and documented.</label><p id="photo-status" role="status"></p><button type="submit">Publish photograph</button></form><form method="POST" action="/dashboard/founder/remove-photo">${hidden}${select}<label><input type="checkbox" name="confirm" required> Remove the public photograph.</label><button>Remove photograph</button></form></div><script src="/dashboard/photo.js" defer></script>`;
   const rows=pharmacies.map(p=>`<tr><td><strong>${esc(p.public_profile?.pharmacy_name || p.slug)}</strong><br>${esc(p.slug)}</td><td>${esc(p.status)}</td><td>${esc(p.active_updated_at || "Never")}</td><td><form method="POST" action="/dashboard/founder/status"><input type="hidden" name="csrf_token" value="${esc(csrf)}"><input type="hidden" name="pharmacy_id" value="${esc(p.id)}"><select name="status" aria-label="New status">${["draft","active","suspended"].map(v=>`<option ${v===p.status?"selected":""}>${v}</option>`).join("")}</select><label><input type="checkbox" name="confirm_status" required> Confirm</label><button>Update</button></form></td></tr>`).join("");
@@ -450,7 +450,7 @@ async function fetchOwnerContext(env, token) {
   if (!phResp?.ok) return { error: "Pharmacy service temporarily unavailable." };
   const pharmacies = await phResp.json();
   const pharmacy = pharmacies[0];
-  if (!pharmacy || pharmacy.status !== "active") return { error: "No active pharmacy assigned." };
+  if (!pharmacy || !["draft","active"].includes(pharmacy.status)) return { error: "No usable pharmacy assigned." };
 
   let items = [];
   if (pharmacy.active_inventory_version_id) {
@@ -645,7 +645,7 @@ export default {
       if (!session.access_token) return new Response("MFA session unavailable",{status:502,headers:dashboardHeaders("text/plain")});
       return new Response(null,{status:303,headers:dashboardHeaders("text/plain",{Location:"/dashboard","Set-Cookie":sessionCookie(session.access_token,session.expires_in)})});
     }
-    if (["/dashboard/founder/create","/dashboard/founder/link-owner","/dashboard/founder/domain","/dashboard/founder/photo","/dashboard/founder/remove-photo"].includes(url.pathname) && request.method==="POST"){
+    if (["/dashboard/founder/create","/dashboard/founder/profile","/dashboard/founder/link-owner","/dashboard/founder/domain","/dashboard/founder/photo","/dashboard/founder/remove-photo"].includes(url.pathname) && request.method==="POST"){
       const token=getCookie(request,"__Host-sb_access_token"),form=await request.formData().catch(()=>null);
       if(!token||!form||!csrfValid(request,String(form.get("csrf_token")||"")))return new Response("Unauthorized",{status:403,headers:dashboardHeaders("text/plain")});
       const allowed=await fetchWithTimeout(`${base}/rest/v1/rpc/is_active_founder`,{method:"POST",headers:sbHeaders(env,token),body:"{}"});
@@ -656,7 +656,9 @@ export default {
         rpc="founder_create_pharmacy";payload={p_slug:String(form.get("slug")||"").trim().toLowerCase(),p_profile:Object.fromEntries(PROFILE_FIELDS.map(([key])=>[key,String(form.get(key)||"").trim()]))};
       }else{
         if(!validUuid(id))return new Response("Invalid pharmacy",{status:400,headers:dashboardHeaders("text/plain")});
-        if(url.pathname.endsWith("/link-owner")){
+        if(url.pathname.endsWith("/profile")){
+          rpc="founder_update_profile";payload={p_pharmacy_id:id,p_profile:Object.fromEntries(PROFILE_FIELDS.map(([key])=>[key,String(form.get(key)||"").trim()]).filter(([,value])=>value))};
+        }else if(url.pathname.endsWith("/link-owner")){
           const userId=String(form.get("user_id")||"");
           if(!validUuid(userId))return new Response("Invalid account UUID",{status:400,headers:dashboardHeaders("text/plain")});
           rpc="founder_link_owner";payload={p_pharmacy_id:id,p_user_id:userId};

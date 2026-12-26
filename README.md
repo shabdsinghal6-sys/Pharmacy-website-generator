@@ -7,7 +7,7 @@ Private local macOS generator and shared cloud platform for retail pharmacy disc
 ## Implemented interfaces
 
 - **Local generator:** loopback-only management, CSV/XLSX validation, preview, versioned SQLite inventory, static site export and HTTPS QR-code support.
-- **Founder workspace:** AAL2/MFA-gated registry, draft pharmacy creation, invited account linking, manual domain status approval, suspension, controlled pharmacist photograph publication/removal.
+- **Founder workspace:** AAL2/MFA-gated registry, draft pharmacy creation and profile correction, private draft stock preparation, invited account linking, manual domain status approval, suspension, controlled pharmacist photograph publication/removal.
 - **Cloud owner dashboard:** password login/setup/recovery, native CSV selection or single-sheet XLSX browser conversion, transactional diff preview, confirmation, active stock and archive restore.
 - **Public website:** mobile-responsive read-only licence/pharmacist details, managed photo, latest stock timestamp and searchable inventory.
 

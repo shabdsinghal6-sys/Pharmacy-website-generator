@@ -15,3 +15,5 @@
 - Added isolated database onboarding/rollback/backup tests and Chromium mobile/import/photo regression suite. Consult current Actions results; no claim of live environment verification.
 - Official UP government press release located; signed original October order not located. Hospital pricing disclosures remain outside current retail template.
 - Remaining: provision and test live staging, configure SMTP, MFA enrollment and Cloudflare DNS/HTTPS/rate controls, live backup and monitoring, signed circular and founder approval. No production deployment.
+
+- Added private draft stock preparation before activation and audited founder profile corrections (migration 0008).
