@@ -49,6 +49,8 @@ jobs:
           ! grep -RInE '-----BEGIN .*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|(ghp|gho|ghs|ghr)_[A-Za-z0-9]{30,}' platform
 
   database:
+    outputs:
+      details: ${{ steps.db_tests.outputs.details }}
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -78,7 +80,14 @@ jobs:
             psql -v ON_ERROR_STOP=1 -f "$migration" || exit 1
           done
       - name: Exercise database security and atomic publication
-        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/ci_security.sql
+        id: db_tests
+        run: |
+          set +e
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/ci_security.sql > /tmp/db-check.txt 2>&1
+          result=$?
+          cat /tmp/db-check.txt
+          python3 -c 'import json; from pathlib import Path; print("details="+json.dumps([x[:160] for x in Path("/tmp/db-check.txt").read_text().splitlines() if "ERROR:" in x or "CONTEXT:" in x][:8] or ["Database checks passed"]))' >> "$GITHUB_OUTPUT"
+          exit "$result"
 
       - name: Backup and restore into an isolated database
         run: |
@@ -90,6 +99,8 @@ jobs:
           psql -d pharmacy_restore -v ON_ERROR_STOP=1 -f supabase/tests/ci_security.sql
 
   browser:
+    outputs:
+      details: ${{ steps.browser_tests.outputs.details }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -105,4 +116,22 @@ jobs:
       - name: Install Chromium
         run: npx playwright-core install --with-deps chromium
       - name: Browser mobile and upload regression tests
-        run: npm run test:browser
+        id: browser_tests
+        run: |
+          set +e
+          npm run test:browser > /tmp/browser-check.txt 2>&1
+          result=$?
+          cat /tmp/browser-check.txt
+          python3 -c 'import json; from pathlib import Path; print("details="+json.dumps([x.strip()[:160] for x in Path("/tmp/browser-check.txt").read_text().splitlines() if any(k in x for k in ("Error","Assertion","not ok","failure","Timeout"))][:8] or ["Browser checks passed"]))' >> "$GITHUB_OUTPUT"
+          exit "$result"
+
+  test-diagnostics:
+    needs: [database,browser]
+    if: ${{ always() }}
+    strategy:
+      matrix:
+        finding: ${{ fromJSON(format('[{0},{1}]', toJSON(needs.database.outputs.details), toJSON(needs.browser.outputs.details))) }}
+    name: "QA: ${{ matrix.finding }}"
+    runs-on: ubuntu-latest
+    steps:
+      - run: "true"
