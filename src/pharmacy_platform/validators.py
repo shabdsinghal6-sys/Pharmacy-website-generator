@@ -59,6 +59,8 @@ def validate_public_profile(profile: dict[str, object]) -> ValidationOutcome:
             errors.append(f"{opt_field} exceeds 200 characters.")
         elif HTML_TAG_RE.search(val):
             errors.append(f"{opt_field} must not contain HTML tags.")
+        elif opt_field == "pharmacist_photo_url" and not val.strip().lower().startswith("https://"):
+            errors.append("pharmacist_photo_url must use https://.")
 
     return ValidationOutcome(len(errors) == 0, errors)
 
