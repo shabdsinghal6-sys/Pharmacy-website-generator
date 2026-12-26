@@ -18,6 +18,8 @@ DEFAULT_VISIBLE_FIELDS: tuple[str, ...] = (
     "licence_holder_name",
     "pharmacist_name",
     "pharmacist_reg_number",
+    "pharmacist_qualification",
+    "pharmacist_duty_hours",
 )
 
 FIELD_LABELS: dict[str, str] = {
@@ -26,6 +28,8 @@ FIELD_LABELS: dict[str, str] = {
     "licence_holder_name": "Licence Holder",
     "pharmacist_name": "Registered Pharmacist",
     "pharmacist_reg_number": "Pharmacist Registration No.",
+    "pharmacist_qualification": "Pharmacist Qualification",
+    "pharmacist_duty_hours": "Duty Hours",
 }
 
 PUBLIC_META_CSP = (
