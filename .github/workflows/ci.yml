@@ -79,3 +79,30 @@ jobs:
           done
       - name: Exercise database security and atomic publication
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/ci_security.sql
+
+      - name: Backup and restore into an isolated database
+        run: |
+          psql -v ON_ERROR_STOP=1 -c "INSERT INTO public.pharmacies(slug,public_profile) VALUES ('backup-fixture','{\"pharmacy_name\":\"Backup fixture\"}');"
+          pg_dump --format=custom --file=/tmp/pharmacy-ci.dump
+          createdb pharmacy_restore
+          pg_restore --exit-on-error --dbname=pharmacy_restore /tmp/pharmacy-ci.dump
+          test "$(psql -d pharmacy_restore -Atc "SELECT count(*) FROM public.pharmacies WHERE slug='backup-fixture'")" = 1
+          psql -d pharmacy_restore -v ON_ERROR_STOP=1 -f supabase/tests/ci_security.sql
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: platform
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install locked test dependencies
+        run: npm ci --ignore-scripts
+      - name: Install Chromium
+        run: npx playwright-core install --with-deps chromium
+      - name: Browser mobile and upload regression tests
+        run: npm run test:browser
