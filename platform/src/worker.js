@@ -82,10 +82,24 @@ function getCookie(request, name) {
     const idx = part.indexOf("=");
     if (idx === -1) continue;
     if (part.slice(0, idx).trim() === name) {
-      return decodeURIComponent(part.slice(idx + 1).trim());
+      try { return decodeURIComponent(part.slice(idx + 1).trim()); } catch (_err) { return null; }
     }
   }
   return null;
+}
+
+const CSRF_COOKIE = "__Host-pharmacy_csrf";
+function csrfValue(request) { return getCookie(request, CSRF_COOKIE); }
+function newCsrfValue(request) { return csrfValue(request) || crypto.randomUUID(); }
+function csrfCookie(value) {
+  return CSRF_COOKIE + "=" + encodeURIComponent(value) + "; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=3600";
+}
+function csrfValid(request, supplied) {
+  const expected = csrfValue(request);
+  return Boolean(expected && supplied && supplied === expected);
+}
+function dashboardHeaders(contentType = "text/html; charset=utf-8", extra = {}) {
+  return secHeaders(contentType, DASH_CSP, { "Cache-Control": "no-store, private", ...extra });
 }
 
 function resolveSlug(requestUrl, env) {
@@ -142,7 +156,7 @@ const PUBLIC_CSS = String.raw\`:root{--bg:#f4f7fb;--card:#fff;--ink:#12202e;--mu
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.container{max-width:1000px;margin:auto;padding:clamp(1rem,3vw,2rem)}.hero,.card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:clamp(1rem,3vw,1.5rem);box-shadow:0 8px 30px rgba(18,32,46,.05);margin-bottom:1rem}.eyebrow,.muted{color:var(--muted);font-size:.9rem}.eyebrow{text-transform:uppercase;letter-spacing:.08em;font-weight:700;margin:0}.hero h1{font-size:clamp(1.7rem,5vw,2.5rem);margin:.25rem 0 .75rem}.badge{display:inline-block;background:var(--soft);color:var(--accent);border-radius:999px;padding:.3rem .7rem;font-size:.8rem;font-weight:700}.meta-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:.8rem;margin-top:1.2rem}.meta-item{border-top:1px solid var(--border);padding-top:.6rem}.meta-label{display:block;color:var(--muted);font-size:.75rem;text-transform:uppercase;letter-spacing:.05em}.meta-value{display:block;font-weight:600;word-break:break-word}.toolbar{display:flex;align-items:end;justify-content:space-between;gap:1rem;flex-wrap:wrap}.toolbar h2{margin:0}label{display:block;font-weight:600;font-size:.85rem;margin-top:1rem}label+input{width:100%;padding:.7rem .8rem;border:1px solid var(--border);border-radius:10px;font:inherit;margin:.35rem 0 1rem}.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;min-width:560px}th,td{text-align:left;padding:.7rem .55rem;border-bottom:1px solid var(--border)}th{color:var(--muted);font-size:.75rem;text-transform:uppercase;letter-spacing:.04em}.qty{font-variant-numeric:tabular-nums;font-weight:700}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}footer{text-align:center;color:var(--muted);font-size:.8rem;padding:1rem}@media print{body{background:#fff}.toolbar,label,label+input,footer{display:none}.hero,.card{box-shadow:none;border:0;padding:.5rem 0}}\`;
 
 
-function renderLoginHtml(errorMsg = "") {
+function renderLoginHtml(errorMsg = "", csrfToken = "") {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -164,6 +178,7 @@ function renderLoginHtml(errorMsg = "") {
     <h1 style="margin:0 0 .25rem;font-size:1.35rem">Owner Dashboard</h1>
     <p style="margin:0;color:#526274;font-size:.88rem">Sign in with your invited pharmacy owner email.</p>
     <form method="POST" action="/dashboard/login">
+      <input type="hidden" name="csrf_token" value="${esc(csrfToken)}">
       <label for="email">Email</label>
       <input id="email" name="email" type="email" required autocomplete="username">
       <label for="password">Password</label>
@@ -219,7 +234,7 @@ function parseCsvSafe(csvText) {
   return { rows };
 }
 
-function renderDashboardHtml(pharmacy, items, versions, notice = "", isError = false) {
+function renderDashboardHtml(pharmacy, items, versions, notice = "", isError = false, csrfToken = "") {
   const name = esc((pharmacy.public_profile || {}).pharmacy_name || pharmacy.slug);
   const invRows = items
     .map(
@@ -258,7 +273,7 @@ function renderDashboardHtml(pharmacy, items, versions, notice = "", isError = f
         Last updated: ${esc(pharmacy.active_updated_at || "Never")}
       </p>
     </div>
-    <form method="POST" action="/dashboard/logout"><button class="sec" type="submit">Sign Out</button></form>
+    <form method="POST" action="/dashboard/logout"><input type="hidden" name="csrf_token" value="${esc(csrfToken)}"><button class="sec" type="submit">Sign Out</button></form>
   </div>
 
   ${notice ? `<div class="card"><p class="${isError ? "err" : "ok"}" style="margin:0">${esc(notice)}</p></div>` : ""}
@@ -267,7 +282,14 @@ function renderDashboardHtml(pharmacy, items, versions, notice = "", isError = f
     <h2 style="margin-top:0;font-size:1.1rem">Upload &amp; Publish CSV Inventory</h2>
     <p style="color:#526274;font-size:.85rem">Columns: <code>medicine_name,strength,manufacturer,quantity</code> (full replacement, atomic swap).</p>
     <form method="POST" action="/dashboard/upload" enctype="multipart/form-data">
-      <input type="file" name="csv_file" accept=".csv" required>
+      <input type="hidden" name="csrf_token" value="${esc(csrfToken)}">
+      <input type="hidden" name="idempotency_key" value="${crypto.randomUUID()}">
+      <label for="csv_file">Inventory CSV</label>
+      <input id="csv_file" type="file" name="csv_file" accept=".csv" required>
+      <label style="display:flex;gap:.5rem;align-items:center;margin-top:.75rem">
+        <input type="checkbox" name="confirm_publish" required>
+        I reviewed this file and authorize publishing this full replacement.
+      </label>
       <button type="submit">Validate &amp; Publish</button>
     </form>
   </div>
