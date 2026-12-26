@@ -362,11 +362,30 @@ function renderDashboardHtml(pharmacy, items, versions, notice = "", isError = f
 </html>`;
 }
 
+function sessionCookie(token, expires) {
+  return "__Host-sb_access_token="+encodeURIComponent(token)+"; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age="+Math.floor(Math.max(1,Math.min(Number(expires)||3600,3600)));
+}
+async function fetchAccount(env,token) {
+  const resp=await fetchWithTimeout(env.SUPABASE_URL.replace(/\/$/,"")+"/auth/v1/user",{headers:sbHeaders(env,token)});
+  return resp?.ok ? await resp.json() : null;
+}
+function founderPage(title,content,csrf) {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><style>*{box-sizing:border-box}body{font:16px system-ui;background:#eef5f2;color:#12202e;margin:0;padding:clamp(1rem,4vw,3rem)}main{max-width:1050px;margin:auto}header,section{background:white;padding:1.5rem;border-radius:18px;margin-bottom:1rem;box-shadow:0 8px 30px #12202e0a}header{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;border-top:5px solid #0f6e56}h1,h2{margin:.2rem 0}.scroll{overflow:auto}table{border-collapse:collapse;width:100%;min-width:680px}th,td{text-align:left;padding:1rem .5rem;border-bottom:1px solid #dce4ec}button,select,input{font:inherit;padding:.6rem;border-radius:8px}button{background:#0f6e56;color:white;border:0}form{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}</style></head><body><main><header><h1>${esc(title)}</h1><form method="POST" action="/dashboard/logout"><input type="hidden" name="csrf_token" value="${esc(csrf)}"><button>Sign out</button></form></header><section>${content}</section></main></body></html>`;
+}
+function mfaPage(csrf, enrolled, error="") {
+  return founderPage("Verify founder access",`<p>${esc(error || (enrolled ? "Enter the six-digit code from your authenticator app." : "A verified TOTP authenticator must be enrolled during authorized account setup."))}</p>${enrolled ? `<form method="POST" action="/dashboard/mfa"><input type="hidden" name="csrf_token" value="${esc(csrf)}"><label for="code">Authenticator code</label><input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required><button>Verify</button></form>` : ""}`,csrf);
+}
+function founderListing(pharmacies,csrf){
+  const rows=pharmacies.map(p=>`<tr><td><strong>${esc(p.public_profile?.pharmacy_name || p.slug)}</strong><br>${esc(p.slug)}</td><td>${esc(p.status)}</td><td>${esc(p.active_updated_at || "Never")}</td><td><form method="POST" action="/dashboard/founder/status"><input type="hidden" name="csrf_token" value="${esc(csrf)}"><input type="hidden" name="pharmacy_id" value="${esc(p.id)}"><select name="status" aria-label="New status">${["draft","active","suspended"].map(v=>`<option ${v===p.status?"selected":""}>${v}</option>`).join("")}</select><label><input type="checkbox" name="confirm_status" required> Confirm</label><button>Update</button></form></td></tr>`).join("");
+  return founderPage("Pharmacy management",`<h2>Pharmacies</h2><p>Showing up to 100 records. Status changes are audited.</p><div class="scroll"><table><thead><tr><th>Pharmacy</th><th>Status</th><th>Stock updated</th><th>Change status</th></tr></thead><tbody>${rows || '<tr><td colspan="4">No pharmacies yet.</td></tr>'}</tbody></table></div>`,csrf);
+}
 async function fetchOwnerContext(env, token) {
   const base = env.SUPABASE_URL.replace(/\/$/, "");
   const headers = sbHeaders(env, token);
 
-  const roleResp = await fetchWithTimeout(`${base}/rest/v1/user_roles?select=role,pharmacy_id,status&limit=1`, { headers });
+  const account = await fetchAccount(env,token);
+  if (!account?.id) return {error:"Session expired."};
+  const roleResp = await fetchWithTimeout(`${base}/rest/v1/user_roles?user_id=eq.${encodeURIComponent(account.id)}&select=role,pharmacy_id,status&limit=1`, { headers });
   if (!roleResp?.ok) return { error: "Account service temporarily unavailable." };
   const roles = await roleResp.json();
   const role = roles[0];
@@ -407,6 +426,7 @@ async function fetchOwnerContext(env, token) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.pathname.startsWith("/dashboard") && (!env.FALLBACK_HOST || url.hostname.toLowerCase() !== env.FALLBACK_HOST.toLowerCase())) return new Response("Not found",{status:404,headers:dashboardHeaders("text/plain")});
 
     if (url.pathname === "/healthz") {
       return new Response(JSON.stringify({ ok: true }), {
@@ -509,11 +529,36 @@ export default {
         status: 302,
         headers: dashboardHeaders("text/plain; charset=utf-8", {
           Location: "/dashboard",
-          "Set-Cookie": "__Host-sb_access_token=" + encodeURIComponent(token) + "; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=" + maxAge,
+          "Set-Cookie": sessionCookie(token, maxAge),
         }),
       });
     }
 
+    if (url.pathname === "/dashboard/mfa" && request.method === "POST") {
+      const token=getCookie(request,"__Host-sb_access_token"), form=await request.formData().catch(()=>null);
+      if (!token || !form || !csrfValid(request,String(form.get("csrf_token")||""))) return new Response("Unauthorized",{status:403,headers:dashboardHeaders("text/plain")});
+      const code=String(form.get("code")||"");
+      const account=await fetchAccount(env,token);
+      const factor=account?.factors?.find(f=>f.factor_type==="totp" && f.status==="verified");
+      if (!factor || !/^\d{6}$/.test(code)) return new Response("Invalid authenticator code or factor",{status:400,headers:dashboardHeaders("text/plain")});
+      const endpoint=`${base}/auth/v1/factors/${encodeURIComponent(factor.id)}`;
+      const challenge=await fetchWithTimeout(endpoint+"/challenge",{method:"POST",headers:sbHeaders(env,token),body:"{}"});
+      if (!challenge?.ok) return new Response("Challenge failed",{status:401,headers:dashboardHeaders("text/plain")});
+      const challengeData=await challenge.json();
+      const verify=await fetchWithTimeout(endpoint+"/verify",{method:"POST",headers:sbHeaders(env,token),body:JSON.stringify({challenge_id:challengeData.id,code})});
+      if (!verify?.ok) return new Response(mfaPage(newCsrfValue(request),true,"Incorrect or expired code."),{status:401,headers:dashboardHeaders()});
+      const session=await verify.json();
+      if (!session.access_token) return new Response("MFA session unavailable",{status:502,headers:dashboardHeaders("text/plain")});
+      return new Response(null,{status:303,headers:dashboardHeaders("text/plain",{Location:"/dashboard","Set-Cookie":sessionCookie(session.access_token,session.expires_in)})});
+    }
+    if (url.pathname === "/dashboard/founder/status" && request.method === "POST") {
+      const token=getCookie(request,"__Host-sb_access_token"),form=await request.formData().catch(()=>null);
+      if (!token || !form || !csrfValid(request,String(form.get("csrf_token")||""))) return new Response("Unauthorized",{status:403,headers:dashboardHeaders("text/plain")});
+      const status=String(form.get("status")||""),id=String(form.get("pharmacy_id")||"");
+      if (!["active","suspended","draft"].includes(status) || !/^[0-9a-f-]{36}$/i.test(id) || form.get("confirm_status")!=="on") return new Response("Confirmation required",{status:400,headers:dashboardHeaders("text/plain")});
+      const result=await fetchWithTimeout(`${base}/rest/v1/rpc/founder_set_pharmacy_status`,{method:"POST",headers:sbHeaders(env,token),body:JSON.stringify({p_pharmacy_id:id,p_status:status})});
+      return result?.ok ? new Response(null,{status:303,headers:dashboardHeaders("text/plain",{Location:"/dashboard"})}) : new Response("Status change rejected",{status:403,headers:dashboardHeaders("text/plain")});
+    }
     if (url.pathname === "/dashboard" && request.method === "GET") {
       const token = getCookie(request, "__Host-sb_access_token");
       const csrf = newCsrfValue(request);
@@ -522,6 +567,19 @@ export default {
           status: 200,
           headers: dashboardHeaders("text/html; charset=utf-8", { "Set-Cookie": csrfCookie(csrf) }),
         });
+      }
+      const account=await fetchAccount(env,token);
+      if (account?.id) {
+        const roleResponse=await fetchWithTimeout(`${base}/rest/v1/user_roles?user_id=eq.${encodeURIComponent(account.id)}&select=role,status`,{headers:sbHeaders(env,token)});
+        const role=roleResponse?.ok ? (await roleResponse.json())[0] : null;
+        if (role?.role==="founder" && role.status==="active") {
+          const allowed=await fetchWithTimeout(`${base}/rest/v1/rpc/is_active_founder`,{method:"POST",headers:sbHeaders(env,token),body:"{}"});
+          const headers=dashboardHeaders("text/html; charset=utf-8",{"Set-Cookie":csrfCookie(csrf)});
+          if (!allowed?.ok || await allowed.json()!==true) return new Response(mfaPage(csrf,Boolean(account.factors?.some(f=>f.factor_type==="totp" && f.status==="verified"))),{status:403,headers});
+          const list=await fetchWithTimeout(`${base}/rest/v1/pharmacies?select=id,slug,status,public_profile,active_updated_at&order=slug.asc&limit=100`,{headers:sbHeaders(env,token)});
+          if (!list?.ok) return new Response("Founder data unavailable",{status:503,headers});
+          return new Response(founderListing(await list.json(),csrf),{headers});
+        }
       }
       const ctx = await fetchOwnerContext(env, token);
       if (!ctx || ctx.error) {
