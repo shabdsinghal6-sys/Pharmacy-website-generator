@@ -476,10 +476,10 @@ def create_generator_server(
             except (ValueError, SpreadsheetSecurityError) as exc:
                 return None, str(exc)
 
-        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+        def log_message(self, format: str, *args: Any) -> None:
             return
 
-        def do_GET(self) -> None:  # noqa: N802
+        def do_GET(self) -> None:
             path = urlparse(self.path).path
             if path == "/":
                 page = _dashboard_html(csrf_token, store.list_pharmacies(), store.recent_audit())
@@ -551,7 +551,7 @@ def create_generator_server(
                 return
             self._send_json(404, {"error": "Not found"})
 
-        def do_POST(self) -> None:  # noqa: N802
+        def do_POST(self) -> None:
             path = urlparse(self.path).path
             if path == "/api/pharmacies":
                 payload = self._read_json()
