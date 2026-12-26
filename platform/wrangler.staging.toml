@@ -1,0 +1,40 @@
+name = "pharmacy-web-staging"
+main = "src/worker.js"
+compatibility_date = "2026-12-01"
+
+# Staging only. Never point this Worker at production Supabase.
+workers_dev = true
+preview_urls = false
+
+# Configure secrets via `wrangler secret put` (NEVER commit keys here):
+#   wrangler secret put SUPABASE_URL
+#   wrangler secret put SUPABASE_ANON_KEY
+
+[vars]
+# Required exact HTTPS hostname for owner/founder sign-in and /p/<slug> previews.
+# Never use a customer-controlled custom domain as the dashboard host.
+FALLBACK_HOST = "pharmacy-web-staging.shabdsinghal8.workers.dev"
+
+REQUIRE_RATE_LIMITS = "true"
+
+# Reserve unique namespace IDs in the Cloudflare account before deployment.
+[[ratelimits]]
+name = "AUTH_RATE"
+namespace_id = "730101"
+[ratelimits.simple]
+limit = 10
+period = 60
+
+[[ratelimits]]
+name = "MUTATION_RATE"
+namespace_id = "730102"
+[ratelimits.simple]
+limit = 30
+period = 60
+
+[[ratelimits]]
+name = "PUBLIC_RATE"
+namespace_id = "730103"
+[ratelimits.simple]
+limit = 120
+period = 60

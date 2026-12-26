@@ -19,3 +19,5 @@
 - Added private draft stock preparation before activation and audited founder profile corrections (migration 0008).
 
 - Provisioned separate `pharmacy-staging` Supabase project (Mumbai, free plan), applied migrations 0001–0008 and passed transactional security fixtures. Hosted Supabase's direct API-role grants differ from disposable PostgreSQL defaults; migration 0009 explicitly removes direct write/TRUNCATE privileges and unnecessary RPC access and adds foreign-key indexes. Staging Worker deployed with isolated rate namespaces 730101–730103; production resources were not changed.
+
+- Staging readiness returned ok; browser confirmed the dummy public profile and dashboard sign-in. Fixed a live public CSP stylesheet failure and verified the corrected computed styles. Added reproducible staging config and documented remaining provider-auth and production gates in STAGING.md.
