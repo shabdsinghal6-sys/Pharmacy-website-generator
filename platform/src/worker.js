@@ -8,6 +8,7 @@
 
 import { DASHBOARD_IMPORT_JS } from "./xlsx-client.js";
 import { PHOTO_JS } from "./photo-client.js";
+import { PASSWORD_SETUP_JS } from "./password-setup.js";
 
 const PUBLIC_CSP =
   "default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
@@ -53,7 +54,7 @@ const PUBLIC_JS = String.raw`(function () {
   render();
 })();`;
 const DASH_CSP =
-  "default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; img-src 'self' data: blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+  "default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; connect-src 'self'; img-src 'self' data: blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
 const MAX_FORM_BYTES = 2 * 1024 * 1024 + 65536;
 const HTML_TAG_RE = /<\s*\/?\s*(?:script|iframe|object|embed|svg|img|style|link|meta|a)\b/i;
@@ -201,7 +202,7 @@ function renderLoginHtml(errorMsg = "", csrfToken = "") {
       <label for="password">Password</label>
       <input id="password" name="password" type="password" required autocomplete="current-password">
       <button type="submit">Sign In</button>
-    </form>
+    </form><p><a href="/dashboard/recover">Forgot your password?</a></p>
     ${errorMsg ? `<p class="err">${esc(errorMsg)}</p>` : ""}
   </div>
 </body>
@@ -478,6 +479,7 @@ export default {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/dashboard") && (!env.FALLBACK_HOST || url.hostname.toLowerCase() !== env.FALLBACK_HOST.toLowerCase())) return new Response("Not found",{status:404,headers:dashboardHeaders("text/plain")});
 
+    if (url.pathname === "/dashboard/setup.js" && request.method==="GET") return new Response(PASSWORD_SETUP_JS,{headers:dashboardHeaders("application/javascript; charset=utf-8")});
     if (url.pathname === "/dashboard/photo.js" && request.method === "GET") return new Response(PHOTO_JS,{headers:dashboardHeaders("application/javascript; charset=utf-8")});
     if (url.pathname === "/dashboard/import.js" && request.method === "GET") return new Response(DASHBOARD_IMPORT_JS,{headers:dashboardHeaders("application/javascript; charset=utf-8")});
     if (url.pathname === "/healthz") {
@@ -531,6 +533,30 @@ export default {
       } catch { return new Response("Invalid request", {status:400,headers:dashboardHeaders("text/plain")}); }
     }
     // ---- Cloud Owner Dashboard Routes ----
+    if (["/dashboard/setup","/dashboard/recover"].includes(url.pathname) && request.method==="GET"){
+      const csrf=newCsrfValue(request),setup=url.pathname.endsWith("/setup");
+      const content=setup?`<p id="setup-status" role="status">Choose a new password.</p><form id="password-setup" method="POST" action="/dashboard/setup" class="intake"><input type="hidden" name="csrf_token" value="${esc(csrf)}"><label>New password<input name="password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></label><label>Confirm password<input name="confirm_password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></label><button>Set password</button></form><script src="/dashboard/setup.js" defer></script>`:`<p>Enter the email used for your pharmacy account.</p><form method="POST" action="/dashboard/recover" class="intake"><input type="hidden" name="csrf_token" value="${esc(csrf)}"><label>Email<input name="email" type="email" required autocomplete="email"></label><button>Request reset link</button></form>`;
+      return new Response(founderPage(setup?"Set password":"Reset password",content+'<p><a href="/dashboard">Return to sign in</a></p>',csrf),{headers:dashboardHeaders("text/html; charset=utf-8",{"Set-Cookie":csrfCookie(csrf)})});
+    }
+    if (url.pathname==="/dashboard/recover" && request.method==="POST"){
+      const form=await request.formData().catch(()=>null);
+      if(!form||!csrfValid(request,String(form.get("csrf_token")||"")))return new Response("Unauthorized",{status:403,headers:dashboardHeaders("text/plain")});
+      const email=String(form.get("email")||"").trim();
+      if(email.length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))await fetchWithTimeout(`${base}/auth/v1/recover?redirect_to=${encodeURIComponent(url.origin+"/dashboard/setup")}`,{method:"POST",headers:sbHeaders(env),body:JSON.stringify({email})});
+      return new Response(founderPage("Check your email",'<p>If this address has an eligible account, a reset link will be sent. Check your inbox or contact the founder.</p><a href="/dashboard">Return to sign in</a>',newCsrfValue(request)),{headers:dashboardHeaders()});
+    }
+    if (url.pathname==="/dashboard/setup" && request.method==="POST"){
+      const form=await request.formData().catch(()=>null);
+      if(!form||!csrfValid(request,String(form.get("csrf_token")||"")))return new Response("Unauthorized",{status:403,headers:dashboardHeaders("text/plain")});
+      const token=String(form.get("access_token")||""),password=String(form.get("password")||"");
+      if(token.length>8192||!token||password.length<12||password.length>128||password!==form.get("confirm_password"))return new Response("Invalid setup",{status:400,headers:dashboardHeaders("text/plain")});
+      const account=await fetchAccount(env,token);
+      if(!account?.id)return new Response("Expired setup link",{status:401,headers:dashboardHeaders("text/plain")});
+      const role=await fetchWithTimeout(`${base}/rest/v1/user_roles?user_id=eq.${encodeURIComponent(account.id)}&select=status`,{headers:sbHeaders(env,token)});
+      if(!role?.ok||!(await role.json()).some(r=>r.status==="active"))return new Response("Account not assigned",{status:403,headers:dashboardHeaders("text/plain")});
+      const updated=await fetchWithTimeout(`${base}/auth/v1/user`,{method:"PUT",headers:sbHeaders(env,token),body:JSON.stringify({password})});
+      return new Response(updated?.ok?"Password updated":"Password setup failed",{status:updated?.ok?200:400,headers:dashboardHeaders("text/plain")});
+    }
     if (url.pathname === "/dashboard/logout" && request.method === "POST") {
       const form = await request.formData().catch(() => null);
       if (!form) return new Response("Malformed form", {status:400,headers:dashboardHeaders("text/plain")});
