@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {createServer} from "node:http";
 import {deflateRawSync} from "node:zlib";
-import {chromium} from "playwright";
+import {chromium} from "playwright-core";
 import worker,{renderPublicHtml,renderDashboardHtml,founderListing,parseCsvSafe,validJpeg} from "../src/worker.js";
 import {DASHBOARD_IMPORT_JS} from "../src/xlsx-client.js";
 import {PHOTO_JS} from "../src/photo-client.js";
