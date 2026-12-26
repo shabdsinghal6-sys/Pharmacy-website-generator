@@ -1,5 +1,17 @@
 -- Run only against a disposable migrated PostgreSQL database.
 BEGIN;
+-- Hosted platforms may grant broad defaults, including TRUNCATE (not governed by RLS).
+DO $$ DECLARE tbl text; role_name text; privilege_name text; BEGIN
+ FOREACH tbl IN ARRAY ARRAY['pharmacies','pharmacy_private_details','user_roles','inventory_versions','inventory_items','audit_logs','deployments','pharmacy_domains','pharmacy_photos'] LOOP
+  FOREACH role_name IN ARRAY ARRAY['anon','authenticated'] LOOP
+   FOREACH privilege_name IN ARRAY ARRAY['INSERT','UPDATE','DELETE','TRUNCATE','TRIGGER','REFERENCES'] LOOP
+    IF has_table_privilege(role_name,'public.'||tbl,privilege_name) THEN RAISE EXCEPTION 'unexpected table grant: % % %',role_name,tbl,privilege_name; END IF;
+   END LOOP;
+  END LOOP;
+  IF has_table_privilege('anon','public.'||tbl,'SELECT') THEN RAISE EXCEPTION 'anon direct SELECT: %',tbl; END IF;
+ END LOOP;
+ IF has_function_privilege('anon','public.current_owner_pharmacy_id()','EXECUTE') OR has_function_privilege('anon','public.validate_inventory_item_tenant()','EXECUTE') OR has_function_privilege('authenticated','public.validate_inventory_item_tenant()','EXECUTE') THEN RAISE EXCEPTION 'unnecessary helper RPC grant'; END IF;
+END $$;
 INSERT INTO auth.users(id) VALUES ('10000000-0000-0000-0000-000000000001'),('10000000-0000-0000-0000-000000000002'),('10000000-0000-0000-0000-000000000003');
 INSERT INTO public.pharmacies(id,slug,status,public_profile) VALUES
  ('20000000-0000-0000-0000-000000000001','alpha-rx','active','{"pharmacy_name":"Alpha","private_note":"never disclose"}'),

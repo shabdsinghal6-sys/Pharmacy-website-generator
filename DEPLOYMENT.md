@@ -4,7 +4,7 @@ Do not run this procedure against production. First provision a separate Supabas
 
 ## 1. Database
 
-Use the Supabase SQL Editor or trusted CLI connection. Apply **all** files in supabase/migrations in numeric order, from 0001 through 0008. Back up first. Resolve duplicate hostnames explicitly before 0004. Never run supabase/tests/ci_bootstrap.sql or ci_security.sql on a live project; they are disposable PostgreSQL CI fixtures only.
+Use the Supabase SQL Editor or trusted CLI connection. Apply **all** files in supabase/migrations in numeric order, from 0001 through 0009. Back up first. Resolve duplicate hostnames explicitly before 0004. Never run supabase/tests/ci_bootstrap.sql or ci_security.sql on a live project; they are disposable PostgreSQL CI fixtures only.
 
 Verify RLS, public field allowlist, owner isolation, owner preview/confirm/restore and MFA-gated founder functions. Public photos are bounded to one small JPEG per pharmacy, stored in the protected database, not external image URLs. Assess database growth and retention before scaling.
 
