@@ -378,6 +378,30 @@ function renderDashboardHtml(pharmacy, items, versions, notice = "", isError = f
 </html>`;
 }
 
+function validJpeg(bytes){
+  if(bytes.length<16||bytes.length>262144||bytes[0]!==255||bytes[1]!==216||bytes.at(-2)!==255||bytes.at(-1)!==217)return false;
+  let at=2,dimensions=false,scan=false;
+  while(at<bytes.length-2){
+    if(bytes[at++]!==255)return false;
+    while(bytes[at]===255)at++;
+    const marker=bytes[at++];
+    if(marker===0xda){scan=true;break;}
+    if(marker===0xd9||marker===0||at+2>bytes.length)return false;
+    const len=bytes[at]*256+bytes[at+1];
+    if(len<2||at+len>bytes.length)return false;
+    // Reject EXIF, XMP, comments and nonessential APP segments.
+    if(marker===0xfe||(marker>=0xe1&&marker<=0xef))return false;
+    if(marker===0xe0 && (len!==16||String.fromCharCode(...bytes.subarray(at+2,at+7))!=="JFIF\u0000"))return false;
+    if([0xc0,0xc1,0xc2].includes(marker)){
+      if(len<8)return false;
+      const h=bytes[at+3]*256+bytes[at+4],w=bytes[at+5]*256+bytes[at+6];
+      if(!h||!w||h>600||w>600)return false;
+      dimensions=true;
+    }
+    at+=len;
+  }
+  return dimensions&&scan;
+}
 function validUuid(id){return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);}
 function sessionCookie(token, expires) {
   return "__Host-sb_access_token="+encodeURIComponent(token)+"; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age="+Math.floor(Math.max(1,Math.min(Number(expires)||3600,3600)));
@@ -447,7 +471,7 @@ async function fetchOwnerContext(env, token) {
   return { pharmacy, items, versions };
 }
 
-export { parseCsvSafe, renderPublicHtml };
+export { parseCsvSafe, renderPublicHtml, validJpeg, renderDashboardHtml, founderListing };
 
 export default {
   async fetch(request, env) {
@@ -605,7 +629,7 @@ export default {
           const file=form.get("photo_file");
           if(!confirmed||!file||typeof file.arrayBuffer!=="function"||file.size>262144||file.type!=="image/jpeg")return new Response("Prepared JPEG and confirmation required",{status:400,headers:dashboardHeaders("text/plain")});
           const bytes=new Uint8Array(await file.arrayBuffer());
-          if(bytes.length<16||bytes[0]!==255||bytes[1]!==216||bytes[2]!==255||bytes.at(-2)!==255||bytes.at(-1)!==217)return new Response("Invalid JPEG",{status:400,headers:dashboardHeaders("text/plain")});
+          if(!validJpeg(bytes))return new Response("Invalid JPEG",{status:400,headers:dashboardHeaders("text/plain")});
           let binary="";for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
           rpc="founder_set_photo";payload={p_pharmacy_id:id,p_jpeg_base64:btoa(binary),p_confirm_publication:true};
         }
