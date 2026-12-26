@@ -7,7 +7,48 @@
  */
 
 const PUBLIC_CSP =
-  "default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+  "default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const PUBLIC_JS = String.raw`(function () {
+  "use strict";
+  const dataEl = document.getElementById("inventory-data");
+  const tbody = document.getElementById("inventory-body");
+  const countEl = document.getElementById("result-count");
+  const searchEl = document.getElementById("search");
+  if (!dataEl || !tbody || !countEl || !searchEl) return;
+  let items = [];
+  try { items = JSON.parse(dataEl.textContent || "[]"); } catch (_err) { items = []; }
+  function render() {
+    const query = searchEl.value.trim().toLowerCase();
+    const filtered = query ? items.filter((item) =>
+      String(item.medicine_name || "").toLowerCase().includes(query) ||
+      String(item.strength || "").toLowerCase().includes(query) ||
+      String(item.manufacturer || "").toLowerCase().includes(query)
+    ) : items;
+    tbody.textContent = "";
+    countEl.textContent = filtered.length + " item(s)";
+    if (!filtered.length) {
+      const tr = document.createElement("tr");
+      const td = document.createElement("td");
+      td.colSpan = 4;
+      td.textContent = items.length ? "No matching medicines found." : "No inventory published yet.";
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
+    for (const item of filtered) {
+      const tr = document.createElement("tr");
+      for (const [key, cls] of [["medicine_name", ""], ["strength", ""], ["manufacturer", ""], ["quantity", "qty"]]) {
+        const td = document.createElement("td");
+        if (cls) td.className = cls;
+        td.textContent = String(item[key] ?? "");
+        tr.appendChild(td);
+      }
+      tbody.appendChild(tr);
+    }
+  }
+  searchEl.addEventListener("input", render);
+  render();
+})();`;
 const DASH_CSP =
   "default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
@@ -69,45 +110,37 @@ function sbHeaders(env, bearerToken = null) {
 }
 
 function renderPublicHtml(data) {
-  const profile = data.public_profile || {};
+  const profile = data.public_profile && typeof data.public_profile === "object" ? data.public_profile : {};
   const name = esc(profile.pharmacy_name || data.slug);
   const updated = esc(data.active_updated_at || "Not yet published");
-  const rows = (data.inventory || [])
-    .map(
-      (i) =>
-        `<tr><td>${esc(i.medicine_name)}</td><td>${esc(i.strength)}</td><td>${esc(i.manufacturer)}</td><td>${esc(i.quantity)}</td></tr>`
-    )
+  const fields = [
+    ["Address", "address"], ["Drug Licence", "drug_licence_number"],
+    ["Licence Valid From", "licence_valid_from"], ["Licence Valid Until", "licence_valid_until"],
+    ["Licence Holder", "licence_holder_name"], ["Registered Pharmacist", "pharmacist_name"],
+    ["Qualification", "pharmacist_qualification"], ["UP Pharmacy Council No.", "pharmacist_reg_number"],
+    ["Duty Hours", "pharmacist_duty_hours"],
+  ];
+  const meta = fields.filter(([, key]) => profile[key])
+    .map(([label, key]) => \`<div class="meta-item"><span class="meta-label">\${esc(label)}</span><span class="meta-value">\${esc(profile[key])}</span></div>\`)
     .join("");
-
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>${name}</title>
-  <style>
-    body{font-family:system-ui,sans-serif;max-width:960px;margin:0 auto;padding:1.25rem;background:#f6f8fb;color:#12202e}
-    .card{background:#fff;border:1px solid #dce4ec;border-radius:12px;padding:1.25rem;margin-bottom:1rem}
-    table{width:100%;border-collapse:collapse}
-    th,td{text-align:left;padding:.5rem;border-bottom:1px solid #dce4ec}
-    .badge{display:inline-block;padding:.2rem .6rem;border-radius:999px;background:#e6f4f0;color:#0f6e56;font-size:.8rem;font-weight:600}
-  </style>
-</head>
-<body>
-  <div class="card">
-    <h1>${name}</h1>
-    <p>${esc(profile.address || "")}</p>
-    <span class="badge">Last Inventory Update: ${updated}</span>
-  </div>
-  <div class="card">
-    <table>
-      <thead><tr><th>Medicine</th><th>Strength</th><th>Manufacturer</th><th>Qty</th></tr></thead>
-      <tbody>${rows || '<tr><td colspan="4">No inventory published yet.</td></tr>'}</tbody>
-    </table>
-  </div>
-</body>
-</html>`;
+  const inventory = Array.isArray(data.inventory) ? data.inventory : [];
+  const safeJson = JSON.stringify(inventory)
+    .replaceAll("<", "\\u003c").replaceAll(">", "\\u003e").replaceAll("&", "\\u0026")
+    .replaceAll("\u2028", "\\u2028").replaceAll("\u2029", "\\u2029");
+  return \`<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>\${name} — Public Pharmacy Information</title><link rel="stylesheet" href="/public.css"></head>
+<body><main class="container"><header class="hero"><p class="eyebrow">Verified public information</p><h1>\${name}</h1>
+<span class="badge">Last inventory update: \${updated}</span><div class="meta-grid">\${meta || '<p class="muted">No public profile details have been published.</p>'}</div></header>
+<section class="card" aria-label="Medicine stock"><div class="toolbar"><div><h2>Medicine stock</h2><p class="muted">Latest published inventory</p></div><span id="result-count" class="badge">0 item(s)</span></div>
+<label for="search">Search medicine, strength, or manufacturer</label><input id="search" type="search" placeholder="Start typing to filter stock" autocomplete="off">
+<div class="table-wrap"><table><caption class="sr-only">Available medicine stock</caption><thead><tr><th>Medicine</th><th>Strength</th><th>Manufacturer</th><th>Quantity</th></tr></thead><tbody id="inventory-body"></tbody></table></div></section>
+<footer>Public read-only pharmacy listing.</footer></main><script id="inventory-data" type="application/json">\${safeJson}</script><script src="/public.js" defer></script></body></html>\`;
 }
+
+const PUBLIC_CSS = String.raw\`:root{--bg:#f4f7fb;--card:#fff;--ink:#12202e;--muted:#526274;--accent:#0f6e56;--soft:#e6f4f0;--border:#d9e2ec}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.container{max-width:1000px;margin:auto;padding:clamp(1rem,3vw,2rem)}.hero,.card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:clamp(1rem,3vw,1.5rem);box-shadow:0 8px 30px rgba(18,32,46,.05);margin-bottom:1rem}.eyebrow,.muted{color:var(--muted);font-size:.9rem}.eyebrow{text-transform:uppercase;letter-spacing:.08em;font-weight:700;margin:0}.hero h1{font-size:clamp(1.7rem,5vw,2.5rem);margin:.25rem 0 .75rem}.badge{display:inline-block;background:var(--soft);color:var(--accent);border-radius:999px;padding:.3rem .7rem;font-size:.8rem;font-weight:700}.meta-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:.8rem;margin-top:1.2rem}.meta-item{border-top:1px solid var(--border);padding-top:.6rem}.meta-label{display:block;color:var(--muted);font-size:.75rem;text-transform:uppercase;letter-spacing:.05em}.meta-value{display:block;font-weight:600;word-break:break-word}.toolbar{display:flex;align-items:end;justify-content:space-between;gap:1rem;flex-wrap:wrap}.toolbar h2{margin:0}label{display:block;font-weight:600;font-size:.85rem;margin-top:1rem}label+input{width:100%;padding:.7rem .8rem;border:1px solid var(--border);border-radius:10px;font:inherit;margin:.35rem 0 1rem}.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;min-width:560px}th,td{text-align:left;padding:.7rem .55rem;border-bottom:1px solid var(--border)}th{color:var(--muted);font-size:.75rem;text-transform:uppercase;letter-spacing:.04em}.qty{font-variant-numeric:tabular-nums;font-weight:700}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}footer{text-align:center;color:var(--muted);font-size:.8rem;padding:1rem}@media print{body{background:#fff}.toolbar,label,label+input,footer{display:none}.hero,.card{box-shadow:none;border:0;padding:.5rem 0}}\`;
+
 
 function renderLoginHtml(errorMsg = "") {
   return `<!DOCTYPE html>
