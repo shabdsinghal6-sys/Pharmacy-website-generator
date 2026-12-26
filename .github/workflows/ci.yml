@@ -51,6 +51,7 @@ jobs:
   database:
     outputs:
       details: ${{ steps.db_tests.outputs.details }}
+      backup: ${{ steps.backup.outputs.details }}
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -90,13 +91,22 @@ jobs:
           exit "$result"
 
       - name: Backup and restore into an isolated database
+        id: backup
         run: |
-          psql -v ON_ERROR_STOP=1 -c "INSERT INTO public.pharmacies(slug,public_profile) VALUES ('backup-fixture','{\"pharmacy_name\":\"Backup fixture\"}');"
-          pg_dump --format=custom --file=/tmp/pharmacy-ci.dump
-          createdb pharmacy_restore
-          pg_restore --exit-on-error --dbname=pharmacy_restore /tmp/pharmacy-ci.dump
-          test "$(psql -d pharmacy_restore -Atc "SELECT count(*) FROM public.pharmacies WHERE slug='backup-fixture'")" = 1
-          psql -d pharmacy_restore -v ON_ERROR_STOP=1 -f supabase/tests/ci_security.sql
+          set +e
+          (
+            set -e
+            psql -v ON_ERROR_STOP=1 -c "INSERT INTO public.pharmacies(slug,public_profile) VALUES ('backup-fixture','{\"pharmacy_name\":\"Backup fixture\"}');"
+            pg_dump --format=custom --file=/tmp/pharmacy-ci.dump
+            createdb pharmacy_restore
+            pg_restore --exit-on-error --dbname=pharmacy_restore /tmp/pharmacy-ci.dump
+            test "$(psql -d pharmacy_restore -Atc "SELECT count(*) FROM public.pharmacies WHERE slug='backup-fixture'")" = 1
+            psql -d pharmacy_restore -v ON_ERROR_STOP=1 -f supabase/tests/ci_security.sql
+          ) > /tmp/backup-check.txt 2>&1
+          result=$?
+          cat /tmp/backup-check.txt
+          python3 -c 'import json; from pathlib import Path; print("details="+json.dumps([x[:160] for x in Path("/tmp/backup-check.txt").read_text().splitlines() if any(k in x.lower() for k in ("error","fatal","failed","permission","warning"))][:8] or ["Backup checks completed"]))' >> "$GITHUB_OUTPUT"
+          exit "$result"
 
   browser:
     outputs:
@@ -130,7 +140,7 @@ jobs:
     if: ${{ always() }}
     strategy:
       matrix:
-        finding: ${{ fromJSON(format('[{0},{1}]', toJSON(needs.database.outputs.details), toJSON(needs.browser.outputs.details))) }}
+        finding: ${{ fromJSON(format('[{0},{1},{2}]', toJSON(needs.database.outputs.details), toJSON(needs.browser.outputs.details), toJSON(needs.database.outputs.backup))) }}
     name: "QA: ${{ matrix.finding }}"
     runs-on: ubuntu-latest
     steps:
