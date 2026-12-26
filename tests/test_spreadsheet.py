@@ -30,7 +30,7 @@ class TestSpreadsheetSecurityAndDiff(unittest.TestCase):
             "Item,Dose,Company,Qty\n"
             "Paracetamol,500mg,Acme Pharma,120\n"
             "Cetirizine,10mg,Beta Labs,0\n"
-        ).encode("utf-8")
+        ).encode()
         res = parse_and_validate_inventory(
             filename="stock.csv",
             data=raw,
@@ -58,7 +58,7 @@ class TestSpreadsheetSecurityAndDiff(unittest.TestCase):
             "<script>alert(1)</script>,10mg,Beta,5\n"
             "Aspirin,75mg,Gamma,-3\n"
             "Ibuprofen,400mg,Delta,12.5\n"
-        ).encode("utf-8")
+        ).encode()
         res = parse_and_validate_inventory(filename="bad.csv", data=raw)
         self.assertFalse(res.is_valid)
         self.assertEqual(len(res.rows), 0)
@@ -71,7 +71,7 @@ class TestSpreadsheetSecurityAndDiff(unittest.TestCase):
             "medicine_name,strength,manufacturer,quantity\n"
             "Paracetamol,500mg,Acme,10\n"
             " paracetamol ,500MG,ACME,20\n"
-        ).encode("utf-8")
+        ).encode()
         res = parse_and_validate_inventory(filename="dup.csv", data=raw)
         self.assertFalse(res.is_valid)
         self.assertEqual(len(res.duplicates), 1)
@@ -100,7 +100,7 @@ class TestSpreadsheetSecurityAndDiff(unittest.TestCase):
             '<c r="D2"><v>42</v></c>'
             "</row>"
             "</sheetData></worksheet>"
-        ).encode("utf-8")
+        ).encode()
         shared_xml = (
             '<?xml version="1.0" encoding="UTF-8"?>'
             '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
@@ -109,7 +109,7 @@ class TestSpreadsheetSecurityAndDiff(unittest.TestCase):
             "<si><t>manufacturer</t></si>"
             "<si><t>quantity</t></si>"
             "</sst>"
-        ).encode("utf-8")
+        ).encode()
         data = make_xlsx(
             {
                 "xl/sharedStrings.xml": shared_xml,
