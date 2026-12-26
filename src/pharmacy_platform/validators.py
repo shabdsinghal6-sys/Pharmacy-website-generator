@@ -78,13 +78,11 @@ def validate_image_upload(filename: str, data: bytes) -> ValidationOutcome:
     is_png = data.startswith(b"\x89PNG\r\n\x1a\n")
     is_webp = len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP"
 
-    if lower.endswith((".jpg", ".jpeg")) and is_jpeg:
-        pass
-    elif lower.endswith(".png") and is_png:
-        pass
-    elif lower.endswith(".webp") and is_webp:
-        pass
-    else:
+    if not (
+        (lower.endswith((".jpg", ".jpeg")) and is_jpeg)
+        or (lower.endswith(".png") and is_png)
+        or (lower.endswith(".webp") and is_webp)
+    ):
         errors.append("Only verified JPEG, PNG, or WebP images matching file extension are allowed.")
 
     return ValidationOutcome(len(errors) == 0, errors)
