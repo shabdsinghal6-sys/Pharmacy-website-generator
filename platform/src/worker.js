@@ -507,6 +507,18 @@ export default {
       });
     }
 
+    // Per-location Cloudflare rate limiting; no credentials or IPs logged.
+    const authRoute=["/dashboard/login","/dashboard/mfa","/dashboard/recover","/dashboard/setup"].includes(url.pathname)&&request.method==="POST";
+    const mutation=url.pathname.startsWith("/dashboard")&&request.method==="POST";
+    const limiter=authRoute?env.AUTH_RATE:mutation?env.MUTATION_RATE:env.PUBLIC_RATE;
+    if(!limiter && env.REQUIRE_RATE_LIMITS==="true")return new Response("Rate protection unavailable",{status:503,headers:secHeaders("text/plain",PUBLIC_CSP,{"Cache-Control":"no-store"})});
+    if(limiter){
+      const ip=request.headers.get("CF-Connecting-IP")||"unknown";
+      try{
+        const {success}=await limiter.limit({key:ip});
+        if(!success)return new Response("Too many requests. Try again in a minute.",{status:429,headers:secHeaders("text/plain",PUBLIC_CSP,{"Retry-After":"60","Cache-Control":"no-store"})});
+      }catch{return new Response("Rate protection temporarily unavailable",{status:503,headers:secHeaders("text/plain",PUBLIC_CSP,{"Cache-Control":"no-store"})});}
+    }
     if (!env.SUPABASE_URL || !env.SUPABASE_ANON_KEY) {
       return new Response("Platform not configured", {
         status: 503,
@@ -515,6 +527,10 @@ export default {
     }
 
     const base = env.SUPABASE_URL.replace(/\/$/, "");
+    if (url.pathname==="/readyz" && request.method==="GET"){
+      const check=await fetchWithTimeout(`${base}/rest/v1/rpc/get_public_pharmacy`,{method:"POST",headers:sbHeaders(env),body:JSON.stringify({p_slug:""})},3000);
+      return new Response(JSON.stringify({ok:Boolean(check?.ok)}),{status:check?.ok?200:503,headers:secHeaders("application/json",PUBLIC_CSP,{"Cache-Control":"no-store"})});
+    }
     if (url.pathname.startsWith("/dashboard") && request.method === "POST") {
       if (request.headers.get("Origin") !== url.origin) return new Response("Invalid origin", {status:403,headers:dashboardHeaders("text/plain")});
       const reader = request.body?.getReader();
