@@ -28,6 +28,21 @@ class TestValidators(unittest.TestCase):
         )
         self.assertFalse(validate_public_profile({"pharmacy_name": ""}).valid)
 
+    def test_expanded_public_disclosure_fields(self) -> None:
+        self.assertTrue(
+            validate_public_profile(
+                {
+                    "pharmacy_name": "Sunrise Medical",
+                    "address": "Lucknow",
+                    "licence_valid_from": "2026-01-01",
+                    "licence_valid_until": "2027-01-01",
+                    "pharmacist_qualification": "D.Pharm",
+                    "pharmacist_duty_hours": "09:00-18:00",
+                    "pharmacist_photo_url": "https://cdn.example/photo.webp",
+                }
+            ).valid
+        )
+
     def test_image_magic_bytes(self) -> None:
         self.assertTrue(validate_image_upload("photo.png", b"\x89PNG\r\n\x1a\n1234").valid)
         self.assertTrue(validate_image_upload("photo.jpg", b"\xff\xd8\xff\xe01234").valid)

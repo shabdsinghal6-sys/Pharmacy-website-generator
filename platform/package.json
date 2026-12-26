@@ -1,0 +1,12 @@
+{
+  "name": "pharmacy-platform-checks",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:worker": "node --test tests/worker.test.mjs",
+    "test:browser": "node --test tests/browser.test.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "1.62.0"
+  }
+}

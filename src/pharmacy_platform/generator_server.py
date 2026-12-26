@@ -31,22 +31,22 @@ TEMPLATE_CSV = (
 )
 
 ADMIN_CSS = """*{box-sizing:border-box}
-body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#f4f7fb;color:#12202e;line-height:1.45}
-.wrap{max-width:1040px;margin:0 auto;padding:1.25rem}
-.card{background:#fff;border:1px solid #d9e2ec;border-radius:12px;padding:1rem 1.25rem;margin-bottom:1rem}
-h1{margin:0 0 .25rem;font-size:1.5rem}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:linear-gradient(180deg,#e8f2ef,#f4f7fb 400px);color:#12202e;line-height:1.5}
+.wrap{max-width:1200px;margin:0 auto;padding:clamp(1rem,3vw,2.5rem)}
+.card{background:#fff;border:1px solid #d9e2ec;border-radius:18px;padding:clamp(1rem,3vw,1.6rem);margin-bottom:1rem;box-shadow:0 8px 28px #12202e09;overflow-x:auto}
+.wrap>.card:first-child{border-top:5px solid #0f6e56}h1{margin:0 0 .25rem;font-size:clamp(1.5rem,4vw,2.25rem);letter-spacing:-.035em}
 h2{margin:0 0 .75rem;font-size:1.1rem}
 .muted{color:#526274;font-size:.88rem}
 .badge{display:inline-block;padding:.15rem .55rem;border-radius:999px;background:#e6f4f0;color:#0f6e56;font-size:.76rem;font-weight:600}
 .warn{background:#fff4e5;color:#9a4d00;border:1px solid #f5d0a9;padding:.6rem .75rem;border-radius:8px;margin:.6rem 0}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:.65rem}
 label{display:flex;flex-direction:column;font-size:.8rem;color:#3d4f63;gap:.2rem}
-input,select,button{font:inherit;padding:.48rem .65rem;border:1px solid #c6d2df;border-radius:8px}
+input,select,button{font:inherit;padding:.65rem .75rem;border:1px solid #c6d2df;border-radius:9px;min-height:44px;max-width:100%}input:focus-visible,select:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid #70b8a2;outline-offset:2px}
 button{background:#0f6e56;color:#fff;border:none;cursor:pointer;font-weight:600}
 button.secondary{background:#e9eff5;color:#12202e}
 button:hover{opacity:.92}
-table{width:100%;border-collapse:collapse;font-size:.88rem}
-th,td{text-align:left;padding:.5rem;border-bottom:1px solid #e5ebf1}
+table{width:100%;min-width:540px;border-collapse:collapse;font-size:.9rem}tbody tr:nth-child(even){background:#f7faf9}
+th,td{text-align:left;padding:.8rem .6rem;border-bottom:1px solid #e5ebf1}
 th{font-size:.75rem;text-transform:uppercase;color:#526274}
 .actions{display:flex;gap:.45rem;flex-wrap:wrap;align-items:center}
 a{color:#0f6e56;text-decoration:none;font-weight:600}
@@ -72,7 +72,11 @@ if(form){
         drug_licence_number:fd.get("drug_licence_number"),
         licence_holder_name:fd.get("licence_holder_name"),
         pharmacist_name:fd.get("pharmacist_name"),
-        pharmacist_reg_number:fd.get("pharmacist_reg_number")
+        pharmacist_reg_number:fd.get("pharmacist_reg_number"),
+        pharmacist_qualification:fd.get("pharmacist_qualification"),
+        pharmacist_duty_hours:fd.get("pharmacist_duty_hours"),
+        licence_valid_from:fd.get("licence_valid_from"),
+        licence_valid_until:fd.get("licence_valid_until")
       }
     };
     const res=await fetch("/api/pharmacies",{method:"POST",headers:{"Content-Type":"application/json","X-CSRF-Token":csrf},body:JSON.stringify(body)});
@@ -269,6 +273,10 @@ def _dashboard_html(csrf_token: str, pharmacies: list[dict[str, Any]], audit: li
           <label>Licence Holder <input name="licence_holder_name" placeholder="Holder Name"></label>
           <label>Registered Pharmacist <input name="pharmacist_name" placeholder="Pharmacist Name"></label>
           <label>Pharmacist Reg No. <input name="pharmacist_reg_number" placeholder="UPPC-00000"></label>
+          <label>Pharmacist Qualification <input name="pharmacist_qualification" placeholder="e.g. D.Pharm"></label>
+          <label>Pharmacist Duty Hours <input name="pharmacist_duty_hours" placeholder="e.g. 9 AM – 5 PM"></label>
+          <label>Licence Valid From <input name="licence_valid_from" type="date"></label>
+          <label>Licence Valid Until <input name="licence_valid_until" type="date"></label>
         </div>
         <div class="actions" style="margin-top:.75rem">
           <button type="submit">Create Pharmacy</button>
@@ -446,7 +454,11 @@ def create_generator_server(
             if not secrets.compare_digest(token, csrf_token):
                 self._send_json(403, {"error": "Invalid or missing CSRF token"})
                 return None
-            length = int(self.headers.get("Content-Length") or "0")
+            try:
+                length = int(self.headers.get("Content-Length") or "0")
+            except ValueError:
+                self._send_json(400, {"error": "Invalid Content-Length header"})
+                return None
             if length <= 0 or length > 8 * 1024 * 1024:
                 self._send_json(400, {"error": "Invalid request payload size"})
                 return None
@@ -472,10 +484,10 @@ def create_generator_server(
             except (ValueError, SpreadsheetSecurityError) as exc:
                 return None, str(exc)
 
-        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+        def log_message(self, format: str, *args: Any) -> None:
             return
 
-        def do_GET(self) -> None:  # noqa: N802
+        def do_GET(self) -> None:
             path = urlparse(self.path).path
             if path == "/":
                 page = _dashboard_html(csrf_token, store.list_pharmacies(), store.recent_audit())
@@ -547,7 +559,7 @@ def create_generator_server(
                 return
             self._send_json(404, {"error": "Not found"})
 
-        def do_POST(self) -> None:  # noqa: N802
+        def do_POST(self) -> None:
             path = urlparse(self.path).path
             if path == "/api/pharmacies":
                 payload = self._read_json()
@@ -571,6 +583,9 @@ def create_generator_server(
                     self._send_json(404, {"error": "Pharmacy not found"})
                     return
                 mode = str(payload.get("mode", "incremental"))
+                if mode not in ("full_replacement", "incremental"):
+                    self._send_json(400, {"error": "Unsupported inventory update mode"})
+                    return
                 parsed, err = self._parse_upload(payload)
                 if err:
                     self._send_json(400, {"error": err})

@@ -1,28 +1,27 @@
-# Pharmacy Website Generator (`pharmacy-web-gen`)
+# Pharmacy Website Generator (pharmacy-web-gen)
 
-Private local generator (runs on macOS) + cloud multi-tenant platform (public pharmacy sites, pharmacy owner dashboard, founder dashboard) designed to launch a pharmacy website in ~20 minutes with minimal/₹0 initial infrastructure cost.
+Private local macOS generator and shared cloud platform for retail pharmacy disclosure sites. Designed for fast onboarding with low initial infrastructure cost, subject to provider quotas and legal verification.
 
-> **Legal Notice:** Public disclosure fields are provisional and based on unverified social-media claims regarding purported Uttar Pradesh medical shop requirements. This repository does **not** guarantee legal compliance. See [LEGAL_REQUIREMENTS.md](LEGAL_REQUIREMENTS.md).
+**Compliance status:** The UP government press release dated 24 November 2026 confirms the core disclosure requirement. The signed circular and any later amendments are outstanding. The retail template is not a hospital pricing-disclosure product. See [LEGAL_REQUIREMENTS.md](LEGAL_REQUIREMENTS.md).
 
-## Four System Interfaces
+## Implemented interfaces
 
-1. **Private Website Generator** (local-only, `127.0.0.1`) — register pharmacy, validate inputs, upload permitted photos, generate preview, run security checks, create owner account, deploy, generate verified QR code.
-2. **Founder Dashboard** (authenticated, MFA, audited) — pharmacy registry, site health, inventory update timestamps, failed uploads, suspension/recovery, deployment logs, alerts, backup status.
-3. **Pharmacy Owner Dashboard** (cloud, independent of MacBook) — login/recovery, upload `.xlsx`/`.csv`, column mapping, diff preview, full vs incremental mode, manual edit, atomic publish, history, rollback.
-4. **Public Pharmacy Website** (cloud, mobile-first, read-only) — approved disclosures, medicine search, latest inventory update timestamp, stable HTTPS URL.
+- **Local generator:** loopback-only management, CSV/XLSX validation, preview, versioned SQLite inventory, static site export and HTTPS QR-code support.
+- **Founder workspace:** AAL2/MFA-gated registry, draft pharmacy creation and profile correction, private draft stock preparation, invited account linking, manual domain status approval, suspension, controlled pharmacist photograph publication/removal.
+- **Cloud owner dashboard:** password login/setup/recovery, native CSV selection or single-sheet XLSX browser conversion, transactional diff preview, confirmation, active stock and archive restore.
+- **Public website:** mobile-responsive read-only licence/pharmacist details, managed photo, latest stock timestamp and searchable inventory.
 
-## Key Documents
+Cloud owners currently publish full replacements. Email invitations are issued by the authorized Supabase admin console; the Worker deliberately has no service/admin key. Cloud domain verification must be confirmed in Cloudflare before enabling a mapping. Hospital-specific pricing, full incremental/manual cloud editing, and live provider validation are not complete.
 
-- [AGENTS.md](AGENTS.md) — resume instructions for AI agents
-- [ARCHITECTURE.md](ARCHITECTURE.md) — multi-tenant architecture, DB schema, atomic inventory versioning, hosting comparison
-- [THREAT_MODEL.md](THREAT_MODEL.md) — STRIDE threats, spreadsheet attack defenses, tenant isolation & RLS rules
-- [LEGAL_REQUIREMENTS.md](LEGAL_REQUIREMENTS.md) — provisional disclosure checklist & pre-launch verification items
-- [DECISIONS.md](DECISIONS.md) — ADRs, rejected alternatives, cost/limit notes
-- [TASKS.md](TASKS.md) & [PROGRESS.md](PROGRESS.md) — current phase status and next executable tasks
+## Start here
 
-## Status
+- [Deployment guide](DEPLOYMENT.md)
+- [Security and design remediation](AUDIT_REMEDIATION.md)
+- [Progress](PROGRESS.md) and [roadmap](TASKS.md)
+- [Architecture](ARCHITECTURE.md), [threat model](THREAT_MODEL.md), [recovery](RECOVERY.md), [legal evidence](LEGAL_REQUIREMENTS.md)
 
-- Phase 0 (Environment verification): Complete
-- Phase 1 (Reusable hybrid AI infra in `../hybrid-ai-dev`): Built & benchmarking
-- Phase 2 (Requirements, architecture, threat model): Drafted — awaiting founder review of open legal/domain/hosting decisions
-- Phase 3+ (Implementation): Ready to begin once Phase 2 decisions are confirmed
+## Verification
+
+CI runs Python tests, lint and security scanning; Worker tests; migrated PostgreSQL cross-tenant/MFA/publish/restore tests and an isolated backup drill; Chromium mobile and upload regression tests. See the current pull request and Actions for exact results. These checks do not replace live Supabase/Cloudflare staging or legal verification.
+
+No production deployment or main-branch merge has been performed as part of remediation.

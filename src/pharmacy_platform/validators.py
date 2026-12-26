@@ -39,7 +39,17 @@ def validate_public_profile(profile: dict[str, object]) -> ValidationOutcome:
         elif HTML_TAG_RE.search(val):
             errors.append(f"{field} must not contain HTML tags.")
 
-    for opt_field in ("drug_licence_number", "licence_holder_name", "pharmacist_name", "pharmacist_reg_number"):
+    for opt_field in (
+        "drug_licence_number",
+        "licence_valid_from",
+        "licence_valid_until",
+        "licence_holder_name",
+        "pharmacist_name",
+        "pharmacist_qualification",
+        "pharmacist_reg_number",
+        "pharmacist_duty_hours",
+        "pharmacist_photo_url",
+    ):
         val = profile.get(opt_field)
         if val is None or val == "":
             continue
@@ -49,6 +59,8 @@ def validate_public_profile(profile: dict[str, object]) -> ValidationOutcome:
             errors.append(f"{opt_field} exceeds 200 characters.")
         elif HTML_TAG_RE.search(val):
             errors.append(f"{opt_field} must not contain HTML tags.")
+        elif opt_field == "pharmacist_photo_url" and not val.strip().lower().startswith("https://"):
+            errors.append("pharmacist_photo_url must use https://.")
 
     return ValidationOutcome(len(errors) == 0, errors)
 
@@ -66,13 +78,11 @@ def validate_image_upload(filename: str, data: bytes) -> ValidationOutcome:
     is_png = data.startswith(b"\x89PNG\r\n\x1a\n")
     is_webp = len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP"
 
-    if lower.endswith((".jpg", ".jpeg")) and is_jpeg:
-        pass
-    elif lower.endswith(".png") and is_png:
-        pass
-    elif lower.endswith(".webp") and is_webp:
-        pass
-    else:
+    if not (
+        (lower.endswith((".jpg", ".jpeg")) and is_jpeg)
+        or (lower.endswith(".png") and is_png)
+        or (lower.endswith(".webp") and is_webp)
+    ):
         errors.append("Only verified JPEG, PNG, or WebP images matching file extension are allowed.")
 
     return ValidationOutcome(len(errors) == 0, errors)

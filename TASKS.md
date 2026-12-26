@@ -18,9 +18,9 @@
 - [ ] Founder review of open decisions (domain structure, official UP notification, hosting terms)
 
 ## Phase 3 — Core Project Foundation (Next)
-- [ ] Initialize Git repository + `.gitignore` + `pyproject.toml` (`uv`)
-- [ ] Create Supabase SQL migrations (tables, constraints, RLS, `publish_inventory_version` RPC)
-- [ ] Build shared spreadsheet parser + security validation module (`.xlsx`/`.csv`) + attack tests
+- [x] Initialize Git repository + `.gitignore` + `pyproject.toml` (`uv`)
+- [x] Create Supabase SQL migrations (tables, constraints, RLS, `publish_inventory_version` RPC)
+- [x] Build shared spreadsheet parser + security validation module (`.xlsx`/`.csv`) + attack tests
 - [x] Add a local secret-scan & automated security-gate script (`scripts/security_gate.py`)
 - [ ] Test the SQL migration (`0001_initial_schema.sql`) against a real Postgres/Supabase staging database (including RLS cross-tenant attack tests).
 
@@ -32,3 +32,17 @@
 - [ ] Phase 7: Hosting automation (staging & production, HTTPS verification, rollback)
 - [ ] Phase 8: Full security & reliability validation suite (incl. backup restore test)
 - [ ] Phase 9: Legal verification + pilot deployment + founder approval
+
+## Audit remediation — 26 December 2026
+- [x] Cloud owner CSV staging, diff preview, confirmation and atomic publish
+- [x] Single-sheet XLSX browser conversion and server CSV validation
+- [x] Founder AAL2 gate, pharmacy creation, invited account linking, domain approval, photo publication/removal
+- [x] Account setup and recovery UI, archived owner restore
+- [x] Mobile responsive design updates and automated browser test suite
+- [x] Rate binding configuration, readiness endpoint and disposable backup/restore drill in CI
+- [x] Government press release located and evidence recorded
+- [ ] Verify latest automated checks, actual Supabase/Cloudflare staging, DNS, SMTP, founder MFA bootstrap
+- [ ] Verify provider limits, alerts, off-site encrypted live backups and live restore
+- [ ] Obtain signed UP circular and any amendments; secure legal sign-off
+- [ ] Hospital-specific pricing support and complete cloud incremental/manual edits if in product scope
+- [ ] Founder production approval, merge and controlled deployment

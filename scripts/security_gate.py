@@ -16,7 +16,7 @@ SECRET_PATTERNS = (
     ("github_token", re.compile(r"\b(?:ghp|gho|ghs|ghr)_[A-Za-z0-9]{30,}\b")),
 )
 UNSAFE_CODE_PATTERNS = (
-    ("innerHTML", re.compile(r"\.innerHTML\b")),
+    ("innerHTML", re.compile(r"\." + r"innerHTML\b")),
     ("shell_true", re.compile(r"\bshell\s*=\s*True\b")),
     ("eval_call", re.compile(r"\beval\s*\(")),
 )
@@ -29,7 +29,20 @@ def main() -> int:
         if env_file.name != ".env.example":
             failures.append(f"Unexpected secret file present: {env_file.name}")
 
-    for path in list(SRC_DIR.rglob("*.py")) + list((ROOT / "supabase").rglob("*.sql")):
+    tracked_files = subprocess.run(
+        ["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, text=False, check=False
+    )
+    paths: list[Path] = []
+    if tracked_files.returncode == 0:
+        for raw_path in tracked_files.stdout.split(b"\0"):
+            if raw_path:
+                candidate = ROOT / raw_path.decode("utf-8")
+                if candidate.is_file() and candidate.suffix.lower() in {".py", ".js", ".ts", ".sql", ".toml", ".yml", ".yaml"}:
+                    paths.append(candidate)
+    else:
+        paths = list(SRC_DIR.rglob("*.py")) + list((ROOT / "supabase").rglob("*.sql")) + list((ROOT / "platform").rglob("*.js"))
+
+    for path in paths:
         text = path.read_text(encoding="utf-8")
         for label, pat in SECRET_PATTERNS:
             if pat.search(text):

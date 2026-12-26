@@ -7,3 +7,17 @@
 - **Phase 4 & 6 core built**: XSS-safe CSP-hardened public website renderer (`renderer.py`, separate `app.js`/`styles.css`/`_headers`), loopback-only generator server with CSRF & SQLite atomic store (`generator_server.py`, `local_store.py`), HTTPS-only QR wrapper (`qr.py`).
 - **Verification**: `pharmacy-web-gen` **16/16** tests + security gate passed; `hybrid-ai-dev` **14/14** tests.
 - **Next**: Browser intake/upload UI polish + Phase 5 owner dashboard + staging Supabase/Cloudflare wiring once founder confirms domain strategy, cloud accounts, and official UP legal notification.
+
+## 2026-12-26 — Audit remediation and follow-up
+- Remediation branch and draft PR #1 created; initial Python, Worker and disposable PostgreSQL CI passed.
+- Added public allowlist, hostname isolation, CSRF/session protections, DB-enforced AAL2 founder permissions, transactional owner preview/publish, responsive local/cloud layouts.
+- Follow-up: single-sheet XLSX conversion with bounded ZIP/XML validation, account setup/recovery, founder draft creation, owner linking, manually approved domains, managed photo publish/remove, archived owner restore, paginated stock, rate limits and readiness probe.
+- Added isolated database onboarding/rollback/backup tests and Chromium mobile/import/photo regression suite. Consult current Actions results; no claim of live environment verification.
+- Official UP government press release located; signed original October order not located. Hospital pricing disclosures remain outside current retail template.
+- Remaining: provision and test live staging, configure SMTP, MFA enrollment and Cloudflare DNS/HTTPS/rate controls, live backup and monitoring, signed circular and founder approval. No production deployment.
+
+- Added private draft stock preparation before activation and audited founder profile corrections (migration 0008).
+
+- Provisioned separate `pharmacy-staging` Supabase project (Mumbai, free plan), applied migrations 0001–0008 and passed transactional security fixtures. Hosted Supabase's direct API-role grants differ from disposable PostgreSQL defaults; migration 0009 explicitly removes direct write/TRUNCATE privileges and unnecessary RPC access and adds foreign-key indexes. Staging Worker deployed with isolated rate namespaces 730101–730103; production resources were not changed.
+
+- Staging readiness returned ok; browser confirmed the dummy public profile and dashboard sign-in. Fixed a live public CSP stylesheet failure and verified the corrected computed styles. Added reproducible staging config and documented remaining provider-auth and production gates in STAGING.md.

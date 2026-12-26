@@ -7,5 +7,30 @@ compatibility_date = "2026-12-01"
 #   wrangler secret put SUPABASE_ANON_KEY
 
 [vars]
-# Optional fallback host for preview/QA before custom domain DNS propagates
+# Required exact HTTPS hostname for owner/founder sign-in and /p/<slug> previews.
+# Never use a customer-controlled custom domain as the dashboard host.
 FALLBACK_HOST = ""
+
+REQUIRE_RATE_LIMITS = "true"
+
+# Reserve unique namespace IDs in the Cloudflare account before deployment.
+[[ratelimits]]
+name = "AUTH_RATE"
+namespace_id = "730001"
+[ratelimits.simple]
+limit = 10
+period = 60
+
+[[ratelimits]]
+name = "MUTATION_RATE"
+namespace_id = "730002"
+[ratelimits.simple]
+limit = 30
+period = 60
+
+[[ratelimits]]
+name = "PUBLIC_RATE"
+namespace_id = "730003"
+[ratelimits.simple]
+limit = 120
+period = 60

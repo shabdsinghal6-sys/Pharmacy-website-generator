@@ -1,0 +1,148 @@
+name: CI
+
+on:
+  push:
+    branches: ["main", "audit-remediation"]
+  pull_request:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install test tools
+        run: python -m pip install --upgrade pip pytest ruff
+      - name: Run unit tests
+        env:
+          PYTHONPATH: src
+        run: python -m unittest discover -s tests -v
+      - name: Ruff
+        run: ruff check src tests scripts
+      - name: Security gate
+        if: always()
+        run: python scripts/security_gate.py
+
+  worker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check Worker syntax
+        run: node --check platform/src/worker.js
+      - name: Worker regression tests
+        run: node --test platform/tests/worker.test.mjs
+      - name: Scan Worker for accidental secrets
+        run: |
+          ! grep -RInE '-----BEGIN .*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|(ghp|gho|ghs|ghr)_[A-Za-z0-9]{30,}' platform
+
+  database:
+    outputs:
+      details: ${{ steps.db_tests.outputs.details }}
+      backup: ${{ steps.backup.outputs.details }}
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: pharmacy_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGPASSWORD: ci-only-password
+      PGHOST: localhost
+      PGUSER: postgres
+      PGDATABASE: pharmacy_ci
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bootstrap disposable auth schema
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/ci_bootstrap.sql
+      - name: Apply all migrations
+        run: |
+          for migration in supabase/migrations/*.sql; do
+            psql -v ON_ERROR_STOP=1 -f "$migration" || exit 1
+          done
+      - name: Exercise database security and atomic publication
+        id: db_tests
+        run: |
+          set +e
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/ci_security.sql > /tmp/db-check.txt 2>&1
+          result=$?
+          cat /tmp/db-check.txt
+          python3 -c 'import json; from pathlib import Path; print("details="+json.dumps([x[:160] for x in Path("/tmp/db-check.txt").read_text().splitlines() if "ERROR:" in x or "CONTEXT:" in x][:8] or ["Database checks passed"]))' >> "$GITHUB_OUTPUT"
+          exit "$result"
+
+      - name: Backup and restore into an isolated database
+        id: backup
+        run: |
+          set +e
+          (
+            set -e
+            psql -v ON_ERROR_STOP=1 -c "INSERT INTO public.pharmacies(slug,public_profile) VALUES ('backup-fixture','{\"pharmacy_name\":\"Backup fixture\"}');"
+            # Use the exact same PostgreSQL tools as the running server.
+            docker exec "${{ job.services.postgres.id }}" pg_dump -U postgres -d pharmacy_ci -Fc > /tmp/pharmacy-ci.dump
+            docker exec "${{ job.services.postgres.id }}" createdb -U postgres pharmacy_restore
+            docker exec -i "${{ job.services.postgres.id }}" pg_restore -U postgres --exit-on-error --dbname=pharmacy_restore < /tmp/pharmacy-ci.dump
+            test "$(psql -d pharmacy_restore -Atc "SELECT count(*) FROM public.pharmacies WHERE slug='backup-fixture'")" = 1
+            psql -d pharmacy_restore -v ON_ERROR_STOP=1 -f supabase/tests/ci_security.sql
+          ) > /tmp/backup-check.txt 2>&1
+          result=$?
+          cat /tmp/backup-check.txt
+          python3 -c 'import json; from pathlib import Path; print("details="+json.dumps([x[:160] for x in Path("/tmp/backup-check.txt").read_text().splitlines() if any(k in x.lower() for k in ("error","fatal","failed","permission","warning"))][:8] or ["Backup checks completed"]))' >> "$GITHUB_OUTPUT"
+          exit "$result"
+
+  browser:
+    outputs:
+      details: ${{ steps.browser_tests.outputs.details }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: platform
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install locked test dependencies
+        run: npm ci --ignore-scripts
+      - name: Install Chromium
+        run: npx playwright-core install --with-deps chromium
+      - name: Browser mobile and upload regression tests
+        id: browser_tests
+        run: |
+          set +e
+          npm run test:browser > /tmp/browser-check.txt 2>&1
+          result=$?
+          cat /tmp/browser-check.txt
+          python3 -c 'import json; from pathlib import Path; print("details="+json.dumps([x.strip()[:160] for x in Path("/tmp/browser-check.txt").read_text().splitlines() if any(k in x for k in ("Error","error:","Assertion","not ok","failure","Timeout","expected:","actual:"))][:8] or ["Browser checks passed"]))' >> "$GITHUB_OUTPUT"
+          exit "$result"
+
+  test-diagnostics:
+    needs: [database,browser]
+    if: ${{ always() }}
+    strategy:
+      matrix:
+        finding: ${{ fromJSON(format('[{0},{1},{2}]', toJSON(needs.database.outputs.details), toJSON(needs.browser.outputs.details), toJSON(needs.database.outputs.backup))) }}
+    name: "QA: ${{ matrix.finding }}"
+    runs-on: ubuntu-latest
+    steps:
+      - run: "true"
