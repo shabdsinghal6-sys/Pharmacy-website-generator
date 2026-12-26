@@ -375,156 +375,228 @@ export default {
 
     // ---- Cloud Owner Dashboard Routes ----
     if (url.pathname === "/dashboard/logout" && request.method === "POST") {
+      const form = await request.formData();
+      if (!csrfValid(request, String(form.get("csrf_token") || ""))) {
+        return new Response("Invalid CSRF token", { status: 403, headers: dashboardHeaders("text/plain; charset=utf-8") });
+      }
       return new Response(null, {
         status: 302,
-        headers: secHeaders("text/plain; charset=utf-8", DASH_CSP, {
+        headers: dashboardHeaders("text/plain; charset=utf-8", {
           Location: "/dashboard",
-          "Set-Cookie": "sb_access_token=; HttpOnly; Secure; SameSite=Strict; Path=/dashboard; Max-Age=0",
+          "Set-Cookie": "__Host-sb_access_token=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0",
         }),
       });
     }
 
     if (url.pathname === "/dashboard/login" && request.method === "POST") {
       const form = await request.formData();
+      if (!csrfValid(request, String(form.get("csrf_token") || ""))) {
+        return new Response(renderLoginHtml("Invalid CSRF token.", newCsrfValue(request)), {
+          status: 403,
+          headers: dashboardHeaders(),
+        });
+      }
       const email = String(form.get("email") || "").trim();
       const password = String(form.get("password") || "");
-      const authResp = await fetch(`${base}/auth/v1/token?grant_type=password`, {
+      const authResp = await fetchWithTimeout(`${base}/auth/v1/token?grant_type=password`, {
         method: "POST",
         headers: { "Content-Type": "application/json", apikey: env.SUPABASE_ANON_KEY },
         body: JSON.stringify({ email, password }),
       });
-      if (!authResp.ok) {
-        return new Response(renderLoginHtml("Invalid email or password."), {
+      if (!authResp || !authResp.ok) {
+        return new Response(renderLoginHtml("Invalid email or password.", newCsrfValue(request)), {
           status: 401,
-          headers: secHeaders("text/html; charset=utf-8", DASH_CSP),
+          headers: dashboardHeaders(),
         });
       }
       const authData = await authResp.json();
       const token = authData.access_token;
+      if (!token) {
+        return new Response(renderLoginHtml("Authentication provider returned no session.", newCsrfValue(request)), {
+          status: 502,
+          headers: dashboardHeaders(),
+        });
+      }
       const maxAge = Math.min(Number(authData.expires_in || 3600), 3600);
       return new Response(null, {
         status: 302,
-        headers: secHeaders("text/plain; charset=utf-8", DASH_CSP, {
+        headers: dashboardHeaders("text/plain; charset=utf-8", {
           Location: "/dashboard",
-          "Set-Cookie": `sb_access_token=${encodeURIComponent(token)}; HttpOnly; Secure; SameSite=Strict; Path=/dashboard; Max-Age=${maxAge}`,
+          "Set-Cookie": "__Host-sb_access_token=" + encodeURIComponent(token) + "; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=" + maxAge,
         }),
       });
     }
 
     if (url.pathname === "/dashboard" && request.method === "GET") {
-      const token = getCookie(request, "sb_access_token");
+      const token = getCookie(request, "__Host-sb_access_token");
+      const csrf = newCsrfValue(request);
       if (!token) {
-        return new Response(renderLoginHtml(), {
+        return new Response(renderLoginHtml("", csrf), {
           status: 200,
-          headers: secHeaders("text/html; charset=utf-8", DASH_CSP),
+          headers: dashboardHeaders("text/html; charset=utf-8", { "Set-Cookie": csrfCookie(csrf) }),
         });
       }
       const ctx = await fetchOwnerContext(env, token);
       if (!ctx || ctx.error) {
-        return new Response(renderLoginHtml((ctx && ctx.error) || "Session expired or no active pharmacy assigned."), {
+        return new Response(renderLoginHtml((ctx && ctx.error) || "Session expired or no active pharmacy assigned.", csrf), {
           status: 401,
-          headers: secHeaders("text/html; charset=utf-8", DASH_CSP),
+          headers: dashboardHeaders("text/html; charset=utf-8", { "Set-Cookie": csrfCookie(csrf) }),
         });
       }
-      return new Response(renderDashboardHtml(ctx.pharmacy, ctx.items, ctx.versions), {
+      return new Response(renderDashboardHtml(ctx.pharmacy, ctx.items, ctx.versions, "", false, csrf), {
         status: 200,
-        headers: secHeaders("text/html; charset=utf-8", DASH_CSP),
+        headers: dashboardHeaders("text/html; charset=utf-8", { "Set-Cookie": csrfCookie(csrf) }),
       });
     }
 
     if (url.pathname === "/dashboard/upload" && request.method === "POST") {
-      const token = getCookie(request, "sb_access_token");
+      const token = getCookie(request, "__Host-sb_access_token");
+      const csrf = newCsrfValue(request);
       if (!token) {
-        return new Response(renderLoginHtml("Please sign in first."), {
+        return new Response(renderLoginHtml("Please sign in first.", csrf), {
           status: 401,
-          headers: secHeaders("text/html; charset=utf-8", DASH_CSP),
+          headers: dashboardHeaders("text/html; charset=utf-8", { "Set-Cookie": csrfCookie(csrf) }),
         });
       }
       const ctx = await fetchOwnerContext(env, token);
       if (!ctx || ctx.error) {
-        return new Response(renderLoginHtml((ctx && ctx.error) || "Session expired."), {
+        return new Response(renderLoginHtml((ctx && ctx.error) || "Session expired.", csrf), {
           status: 401,
-          headers: secHeaders("text/html; charset=utf-8", DASH_CSP),
+          headers: dashboardHeaders("text/html; charset=utf-8", { "Set-Cookie": csrfCookie(csrf) }),
         });
       }
       const form = await request.formData();
+      if (!csrfValid(request, String(form.get("csrf_token") || ""))) {
+        return new Response("Invalid CSRF token", { status: 403, headers: dashboardHeaders("text/plain; charset=utf-8") });
+      }
       const file = form.get("csv_file");
-      if (!file || typeof file.text !== "function") {
-        return new Response(renderDashboardHtml(ctx.pharmacy, ctx.items, ctx.versions, "No CSV file uploaded.", true), {
-          status: 400,
-          headers: secHeaders("text/html; charset=utf-8", DASH_CSP),
+      if (!file || typeof file.arrayBuffer !== "function") {
+        return new Response(renderDashboardHtml(ctx.pharmacy, ctx.items, ctx.versions, "No CSV file uploaded.", true, csrf), {
+          status: 400, headers: dashboardHeaders(),
         });
       }
-      const parsed = parseCsvSafe(await file.text());
+      if (typeof file.size === "number" && file.size > 2 * 1024 * 1024) {
+        return new Response(renderDashboardHtml(ctx.pharmacy, ctx.items, ctx.versions, "CSV exceeds 2 MB limit.", true, csrf), {
+          status: 422, headers: dashboardHeaders(),
+        });
+      }
+
+      let fileBytes;
+      let csvText;
+      try {
+        fileBytes = await file.arrayBuffer();
+        csvText = new TextDecoder("utf-8", { fatal: true }).decode(fileBytes);
+      } catch (_err) {
+        return new Response(renderDashboardHtml(ctx.pharmacy, ctx.items, ctx.versions, "CSV must be valid UTF-8 text.", true, csrf), {
+          status: 422, headers: dashboardHeaders(),
+        });
+      }
+      const parsed = parseCsvSafe(csvText);
       if (parsed.error) {
-        return new Response(renderDashboardHtml(ctx.pharmacy, ctx.items, ctx.versions, parsed.error, true), {
-          status: 422,
-          headers: secHeaders("text/html; charset=utf-8", DASH_CSP),
+        return new Response(renderDashboardHtml(ctx.pharmacy, ctx.items, ctx.versions, parsed.error, true, csrf), {
+          status: 422, headers: dashboardHeaders(),
+        });
+      }
+      if (String(form.get("confirm_publish") || "") !== "on" ||
+          String(form.get("confirm_mass_deletion") || "") !== "on") {
+        return new Response(renderDashboardHtml(ctx.pharmacy, ctx.items, ctx.versions, "Both publication and full-replacement confirmations are required.", true, csrf), {
+          status: 400, headers: dashboardHeaders(),
+        });
+      }
+
+      const idempotencyKey = String(form.get("idempotency_key") || "").trim();
+      if (!/^[a-zA-Z0-9_-]{16,128}$/.test(idempotencyKey)) {
+        return new Response(renderDashboardHtml(ctx.pharmacy, ctx.items, ctx.versions, "Invalid upload idempotency key.", true, csrf), {
+          status: 400, headers: dashboardHeaders(),
+        });
+      }
+
+      const existingKeys = new Set(ctx.items.map((item) =>
+        String(item.medicine_name).toLowerCase() + "::" +
+        String(item.strength).toLowerCase() + "::" +
+        String(item.manufacturer).toLowerCase()
+      ));
+      const incomingKeys = new Set(parsed.rows.map((item) =>
+        String(item.medicine_name).toLowerCase() + "::" +
+        String(item.strength).toLowerCase() + "::" +
+        String(item.manufacturer).toLowerCase()
+      ));
+      const removedCount = [...existingKeys].filter((key) => !incomingKeys.has(key)).length;
+      if (existingKeys.size > 0 && removedCount / existingKeys.size > 0.25 &&
+          String(form.get("confirm_mass_deletion") || "") !== "on") {
+        return new Response(renderDashboardHtml(ctx.pharmacy, ctx.items, ctx.versions, "This upload would remove more than 25% of existing medicines.", true, csrf), {
+          status: 409, headers: dashboardHeaders(),
         });
       }
 
       const headers = sbHeaders(env, token);
+      const duplicateResp = await fetchWithTimeout(
+        `${base}/rest/v1/inventory_versions?idempotency_key=eq.${encodeURIComponent(idempotencyKey)}&select=id,status&limit=1`,
+        { headers }
+      );
+      if (duplicateResp && duplicateResp.ok) {
+        const duplicateRows = await duplicateResp.json();
+        if (duplicateRows[0]?.status === "published") {
+          const fresh = await fetchOwnerContext(env, token);
+          return new Response(renderDashboardHtml(fresh.pharmacy, fresh.items, fresh.versions, "This upload was already published.", false, csrf), {
+            status: 200, headers: dashboardHeaders(),
+          });
+        }
+        if (duplicateRows[0]) {
+          return new Response(renderDashboardHtml(ctx.pharmacy, ctx.items, ctx.versions, "This upload is already being processed.", true, csrf), {
+            status: 409, headers: dashboardHeaders(),
+          });
+        }
+      }
+
+      const sourceSha256 = await sha256Hex(fileBytes);
       const nextVer = (ctx.versions[0]?.version_number || 0) + 1;
-      const vResp = await fetch(`${base}/rest/v1/inventory_versions`, {
-        method: "POST",
-        headers: { ...headers, Prefer: "return=representation" },
+      const vResp = await fetchWithTimeout(`${base}/rest/v1/inventory_versions`, {
+        method: "POST", headers: { ...headers, Prefer: "return=representation" },
         body: JSON.stringify({
-          pharmacy_id: ctx.pharmacy.id,
-          version_number: nextVer,
-          mode: "full_replacement",
-          status: "draft",
-          row_count: parsed.rows.length,
+          pharmacy_id: ctx.pharmacy.id, version_number: nextVer, mode: "full_replacement",
+          status: "draft", row_count: parsed.rows.length, source_file_sha256: sourceSha256,
+          idempotency_key: idempotencyKey,
         }),
       });
-      if (!vResp.ok) {
-        return new Response(renderDashboardHtml(ctx.pharmacy, ctx.items, ctx.versions, "Failed to create draft version.", true), {
-          status: 500,
-          headers: secHeaders("text/html; charset=utf-8", DASH_CSP),
+      if (!vResp || !vResp.ok) {
+        return new Response(renderDashboardHtml(ctx.pharmacy, ctx.items, ctx.versions, "Failed to create draft version.", true, csrf), {
+          status: 500, headers: dashboardHeaders(),
         });
       }
       const [draft] = await vResp.json();
 
-      const iResp = await fetch(`${base}/rest/v1/inventory_items`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify(
-          parsed.rows.map((r) => ({ ...r, version_id: draft.id, pharmacy_id: ctx.pharmacy.id }))
-        ),
+      const iResp = await fetchWithTimeout(`${base}/rest/v1/inventory_items`, {
+        method: "POST", headers,
+        body: JSON.stringify(parsed.rows.map((row) => ({ ...row, version_id: draft.id, pharmacy_id: ctx.pharmacy.id }))),
       });
-      if (!iResp.ok) {
-        return new Response(renderDashboardHtml(ctx.pharmacy, ctx.items, ctx.versions, "Failed to stage inventory items. Live site unchanged.", true), {
-          status: 500,
-          headers: secHeaders("text/html; charset=utf-8", DASH_CSP),
+      if (!iResp || !iResp.ok) {
+        return new Response(renderDashboardHtml(ctx.pharmacy, ctx.items, ctx.versions, "Failed to stage inventory items. Live site unchanged.", true, csrf), {
+          status: 500, headers: dashboardHeaders(),
         });
       }
 
-      const pubResp = await fetch(`${base}/rest/v1/rpc/publish_inventory_version`, {
-        method: "POST",
-        headers,
+      const pubResp = await fetchWithTimeout(`${base}/rest/v1/rpc/publish_inventory_version`, {
+        method: "POST", headers,
         body: JSON.stringify({
-          p_pharmacy_id: ctx.pharmacy.id,
-          p_target_version_id: draft.id,
+          p_pharmacy_id: ctx.pharmacy.id, p_target_version_id: draft.id,
           p_expected_active_version_id: ctx.pharmacy.active_inventory_version_id,
-          p_idempotency_key: crypto.randomUUID(),
+          p_idempotency_key: idempotencyKey,
         }),
       });
-      if (!pubResp.ok) {
-        return new Response(renderDashboardHtml(ctx.pharmacy, ctx.items, ctx.versions, "Publish conflict or error. Live site unchanged.", true), {
-          status: 409,
-          headers: secHeaders("text/html; charset=utf-8", DASH_CSP),
+      if (!pubResp || !pubResp.ok) {
+        return new Response(renderDashboardHtml(ctx.pharmacy, ctx.items, ctx.versions, "Publish conflict or error. The live site was not changed.", true, csrf), {
+          status: 409, headers: dashboardHeaders(),
         });
       }
 
       const fresh = await fetchOwnerContext(env, token);
-      return new Response(
-        renderDashboardHtml(
-          fresh.pharmacy,
-          fresh.items,
-          fresh.versions,
-          `Published v${nextVer} with ${parsed.rows.length} medicine(s).`
-        ),
-        { status: 200, headers: secHeaders("text/html; charset=utf-8", DASH_CSP) }
-      );
+      if (!fresh || fresh.error) {
+        return new Response("Published, but dashboard refresh failed.", { status: 200, headers: dashboardHeaders("text/plain; charset=utf-8") });
+      }
+      return new Response(renderDashboardHtml(fresh.pharmacy, fresh.items, fresh.versions, "Inventory published successfully.", false, csrf), {
+        status: 200, headers: dashboardHeaders(),
+      });
     }
 
     // ---- Public Read-Only Pharmacy Routes ----
