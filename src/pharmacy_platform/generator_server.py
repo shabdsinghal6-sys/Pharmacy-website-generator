@@ -446,7 +446,11 @@ def create_generator_server(
             if not secrets.compare_digest(token, csrf_token):
                 self._send_json(403, {"error": "Invalid or missing CSRF token"})
                 return None
-            length = int(self.headers.get("Content-Length") or "0")
+            try:
+                length = int(self.headers.get("Content-Length") or "0")
+            except ValueError:
+                self._send_json(400, {"error": "Invalid Content-Length header"})
+                return None
             if length <= 0 or length > 8 * 1024 * 1024:
                 self._send_json(400, {"error": "Invalid request payload size"})
                 return None
@@ -571,6 +575,9 @@ def create_generator_server(
                     self._send_json(404, {"error": "Pharmacy not found"})
                     return
                 mode = str(payload.get("mode", "incremental"))
+                if mode not in ("full_replacement", "incremental"):
+                    self._send_json(400, {"error": "Unsupported inventory update mode"})
+                    return
                 parsed, err = self._parse_upload(payload)
                 if err:
                     self._send_json(400, {"error": err})
