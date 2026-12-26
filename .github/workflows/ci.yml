@@ -97,9 +97,10 @@ jobs:
           (
             set -e
             psql -v ON_ERROR_STOP=1 -c "INSERT INTO public.pharmacies(slug,public_profile) VALUES ('backup-fixture','{\"pharmacy_name\":\"Backup fixture\"}');"
-            pg_dump --format=custom --file=/tmp/pharmacy-ci.dump
-            createdb pharmacy_restore
-            pg_restore --exit-on-error --dbname=pharmacy_restore /tmp/pharmacy-ci.dump
+            # Use the exact same PostgreSQL tools as the running server.
+            docker exec "${{ job.services.postgres.id }}" pg_dump -U postgres -d pharmacy_ci -Fc > /tmp/pharmacy-ci.dump
+            docker exec "${{ job.services.postgres.id }}" createdb -U postgres pharmacy_restore
+            docker exec -i "${{ job.services.postgres.id }}" pg_restore -U postgres --exit-on-error --dbname=pharmacy_restore < /tmp/pharmacy-ci.dump
             test "$(psql -d pharmacy_restore -Atc "SELECT count(*) FROM public.pharmacies WHERE slug='backup-fixture'")" = 1
             psql -d pharmacy_restore -v ON_ERROR_STOP=1 -f supabase/tests/ci_security.sql
           ) > /tmp/backup-check.txt 2>&1
