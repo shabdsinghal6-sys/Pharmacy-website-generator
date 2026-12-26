@@ -72,7 +72,9 @@ test("custom domains use hostname RPC, fallback uses slug RPC",async()=>{
   const old=globalThis.fetch,paths=[];
   globalThis.fetch=async(url,options)=>{paths.push([String(url),JSON.parse(options.body)]);return Response.json({slug:"demo",public_profile:{pharmacy_name:"Demo"},inventory:[]});};
   try{
-    assert.equal((await worker.fetch(new Request("https://portal.example/p/demo"),env)).status,200);
+    const publicResponse=await worker.fetch(new Request("https://portal.example/p/demo"),env);
+    assert.equal(publicResponse.status,200);
+    assert.match(publicResponse.headers.get("content-security-policy"),/style-src 'self';/);
     assert.equal((await worker.fetch(new Request("https://demo.example/"),env)).status,200);
     assert.equal((await worker.fetch(new Request("https://demo.example/p/other"),env)).status,404);
     assert.match(paths[0][0],/get_public_pharmacy$/);

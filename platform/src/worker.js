@@ -11,7 +11,7 @@ import { PHOTO_JS } from "./photo-client.js";
 import { PASSWORD_SETUP_JS } from "./password-setup.js";
 
 const PUBLIC_CSP =
-  "default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+  "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const PUBLIC_JS = String.raw`(function () {
   "use strict";
   const dataEl = document.getElementById("inventory-data");

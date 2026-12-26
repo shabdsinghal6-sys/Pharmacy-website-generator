@@ -9,7 +9,7 @@ import {PHOTO_JS} from "../src/photo-client.js";
 
 const pharmacy={id:"20000000-0000-0000-0000-000000000001",slug:"sunrise-rx",status:"active",public_profile:{pharmacy_name:"Sunrise Medical",address:"Lucknow",pharmacist_name:"Demo Pharmacist"},active_inventory_version_id:"10000000-0000-0000-0000-000000000001"};
 const inventory=[{medicine_name:"Paracetamol",strength:"500mg",manufacturer:"Example Pharma",quantity:20},{medicine_name:"Cetirizine",strength:"10mg",manufacturer:"Example Labs",quantity:10}];
-const env={FALLBACK_HOST:"portal.example"};
+const env={FALLBACK_HOST:"portal.example",SUPABASE_URL:"https://supabase.example",SUPABASE_ANON_KEY:"ci-only"};
 function crc32(data){let crc=0xffffffff;for(const b of data){crc^=b;for(let j=0;j<8;j++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);}return (crc^0xffffffff)>>>0;}
 function zip(entries){
   const pieces=[],directory=[];let offset=0;
@@ -55,7 +55,18 @@ test("responsive pages, Excel conversion and pharmacist photo normalization",asy
       else if(req.url==="/dashboard/photo.js"){html=PHOTO_JS;contentType="application/javascript";}
       else if(req.url==="/public.js"||req.url==="/public.css"){
         const response=await worker.fetch(new Request("https://portal.example"+req.url),env);html=await response.text();contentType=response.headers.get("content-type");
-      }else html=renderPublicHtml({slug:pharmacy.slug,public_profile:pharmacy.public_profile,inventory,active_updated_at:"2026-12-26"});
+      }else {
+        // Exercise the actual Worker response and production CSP instead of a permissive mock.
+        const previousFetch=globalThis.fetch;
+        try{
+          globalThis.fetch=async()=>Response.json({slug:pharmacy.slug,public_profile:pharmacy.public_profile,inventory,active_updated_at:"2026-12-26"});
+          const response=await worker.fetch(new Request("https://portal.example/p/"+pharmacy.slug),env);
+          assert.equal(response.status,200);
+          res.setHeader("Content-Type",response.headers.get("content-type"));
+          res.setHeader("Content-Security-Policy",response.headers.get("content-security-policy"));
+          res.end(await response.text());return;
+        }finally{globalThis.fetch=previousFetch;}
+      }
       res.setHeader("Content-Type",contentType);
       res.setHeader("Content-Security-Policy","default-src 'none'; style-src 'unsafe-inline' 'self'; script-src 'self'; img-src 'self' data: blob:; form-action 'self'; connect-src 'self'");
       res.end(html);
@@ -73,6 +84,8 @@ test("responsive pages, Excel conversion and pharmacist photo normalization",asy
       assert.equal(await page.locator("h1").count(),1);
     }
     await page.goto(base+"/");
+    assert.equal(await page.evaluate(()=>getComputedStyle(document.body).backgroundColor),"rgb(244, 247, 251)","public CSS must load under actual CSP");
+    assert.equal(await page.locator(".hero").evaluate(el=>getComputedStyle(el).borderRadius),"16px");
     await page.locator("#search").fill("Cetirizine");
     await page.waitForFunction(()=>document.querySelector("#result-count").textContent==="1 item(s)");
     assert.match(await page.locator("#inventory-body").innerText(),/Cetirizine/);
